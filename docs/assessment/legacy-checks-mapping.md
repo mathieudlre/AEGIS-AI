@@ -7,12 +7,12 @@ Modules are in `tests/integration/`. Steps are in `scripts/ci/integration.sh`. U
 | Former check | Replacement | Not replaced, and why |
 |---|---|---|
 | `check_phase0` | `test_core`; ports by `scripts/ci/check_compose.py`; Dashboards by `test_observability` | Memory use was only displayed; the suite writes it to `logs/memory.log` |
-| `check_phase1` | `test_sources` (same 10 kinds of event, exact counts) | Real SSH sessions and rsyslog: events are injected with the same formats |
+| `check_phase1` | `test_sources` (same 10 kinds of event, exact counts) | Real SSH sessions: events are injected with the same formats. `test_lab_events` checks rsyslog and nginx in the real victim |
 | `check_phase2` | `test_sources`, `test_engine_after`, Prometheus targets in `test_core` | None |
 | `check_phase3` | `test_sources` (Windows, cloud, web, IDS and LSASS cases) | OTRF downloads: replaced by the synthetic `lsass_dump.json`. nmap, and the ET Open signatures of Suricata: not deterministic, the suite writes one EVE alert in the log read by Vector |
 | `check_phase4` | `test_bruteforce`, `test_sources`, `test_engine_after` | hydra and nmap: not deterministic. Port scan lines are written to the firewall log read by Vector |
 | `check_phase5` | `test_notify`, `test_observability` | Drawing of the Vega map: needs a browser; its query is tested. Discord delivery: external service; its format has Rust tests |
-| `check_phase6` | `test_soar`, step `audited` | See [response actions](#response-actions) |
+| `check_phase6` | `test_soar`, `test_lab`, step `audited` | See [response actions](#response-actions) |
 | `check_phase7` | `test_hardening`, `test_init`, steps `verified-tls` and `tampered` | cargo and Vector tests, and secrets in files: already separate CI jobs |
 | `check_ingestion` | `test_ingestion` | Size of the raw event: a measure, not a check |
 | `check_engine` | `test_bruteforce`, `test_engine_before`, `test_engine_after` | None. One brute force now crosses both the restart and the rule reload |
@@ -34,6 +34,6 @@ SOAR stays in `dry-run`, so the suite never executes an action.
 | Account, role and CSRF header required | `test_soar` |
 | Approval and rollback refused, decision signed in the audit log | `test_soar`, step `audited` |
 | Internal API of SOAR refuses a client without certificate, and plain HTTP | `test_soar` |
-| Agent refuses a client without certificate | Rust test `only_the_soar_certificate_reaches_the_api` in `lab-agent` |
+| Agent refuses a client without certificate | `test_lab`, from the lab network; Rust test `only_the_soar_certificate_reaches_the_api` in `lab-agent` |
 | Pending action refused once back in `dry-run`, four eyes, expiry | Rust unit tests of `siem-soar`, not end to end |
 | Blocking, disabling, isolating and rollback on the lab victim | Not tested end to end: they need a real action. Required before SOAR leaves `dry-run` |

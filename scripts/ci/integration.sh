@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start AEGIS in a disposable Compose project, test it, remove it. The core first,
-# alone, then the mail server and the dashboards.
+# alone, then the mail server, the dashboards and part of the lab.
 # Usage: integration.sh WORK_ROOT [ai]   (a folder outside the repository)
 # "ai" also tests siem-ai, without the language model. Its image is about 1 GB.
 # Needs Docker, about 4.5 GiB of memory and Python (override with PYTHON).
@@ -181,6 +181,25 @@ restored_backup() {
 tampered() {
   sql postgres siem "ALTER TABLE audit_log DISABLE TRIGGER USER; UPDATE audit_log SET doc = replace(doc, '\"actor\":\"', '\"actor\":\"evil-') WHERE seq = 2" && tests test_tampered
 }
+# Two lab services: the victim, with its agent, and its web server
+start_lab() {
+  compose up -d --quiet-pull --no-deps --wait --wait-timeout 60 victim-linux victim-web &&
+    docker ps -q --filter "label=$LABEL" | xargs docker inspect --format \
+      '{{index .Config.Labels "com.docker.compose.service"}}{{range .NetworkSettings.Networks}} {{.IPAddress}}{{end}}' |
+    grep -E '^(opensearch|nats|postgres|siem-api|siem-engine|siem-notify|prometheus) ' > "$W/data/addresses.txt"
+}
+lab() {
+  local routes; routes=$(compose exec -T victim-linux ip route) || return 1
+  echo "$routes"
+  if grep -q '^default' <<< "$routes"; then echo "the victim has a default route"; return 1; fi
+  compose exec -T victim-linux logger -p authpriv.info -t sshd 'Failed password for it-lab from 192.0.2.90 port 50000 ssh2' &&
+    compose run --rm -T --no-deps probe test_lab
+}
+# The other lab services are never started here: their configuration is checked
+lab_config() {
+  local python=${PYTHON:-python3}
+  compose --profile lab config --format json | "$python" -I scripts/ci/check_compose.py lab-network
+}
 # Optional AI profile, without the language model. Not part of the required checks.
 start_ai() { compose up -d --no-deps --wait --wait-timeout 240 siem-ai; }
 anomaly() {
@@ -198,6 +217,7 @@ clean_stop() {
 step isolation isolated
 passed isolation || { finish; exit 1; }
 step build compose --profile test build
+step build-lab compose --profile lab build victim-linux
 step accounts add_accounts
 passed build && passed accounts || { finish; exit 1; }
 step start compose up -d --quiet-pull --wait --wait-timeout 300 \
@@ -214,6 +234,8 @@ step volumes-again init_again storage-init
 step init-empty-password refused 'mot de passe vide pour siem-vector' init_again siem-init -e OPENSEARCH_VECTOR_PASSWORD=
 step init-wrong-password refused 'authorization violation' init_again siem-init -e NATS_ADMIN_PASSWORD=wrong
 step rerun tests test_rerun
+# Slow to start: they do so while the next tests run, and are awaited later
+step dashboards-launch compose up -d --quiet-pull --no-deps opensearch-dashboards grafana
 step sources insider_tests test_sources
 step ingestion insider_tests test_ingestion
 step engine-state insider_tests test_engine_before
@@ -233,9 +255,13 @@ step failed-backup failed_backup
 step restored-backup restored_backup
 step dashboards start_dashboards
 step observability tests test_observability
-started=17 # core, mail server and dashboards
+step lab-config lab_config
+step lab-start start_lab
+step lab lab
+step lab-events tests test_lab_events
+started=19 # core, mail server, dashboards and two lab services
 if [ "${2:-}" = ai ]; then
-  started=18
+  started=20
   step ai-build compose --profile ai build siem-ai
   step ai-start start_ai
   step ai-privileges compose exec -T siem-ai python - < tests/integration/ai_probe.py

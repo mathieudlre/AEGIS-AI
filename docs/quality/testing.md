@@ -39,9 +39,13 @@ Add `ai` as a second argument to also test `siem-ai`, without the language model
 | `test_soar.py` | Responses stay simulated; decisions and direct access are refused |
 | `test_notify.py`, `test_observability.py` | Grouped mail in Mailpit; Dashboards and Grafana |
 | `test_hardening.py`, `test_backup.py`, `test_tampered.py` | Certificates, account rights, restored copies, detection of a changed audit record |
+| `test_lab.py`, `test_lab_events.py` | From the lab network: internal services and the Internet are unreachable, agents refuse an unknown client; logs of the real victim arrive |
 | `ai_probe.py`, `test_ai.py` | Optional: rights of `siem-ai`, one explained anomaly alert |
 
 The script also checks that the certificates survive a second run, that a missing or wrong password stops the initialization, that every service stops without being killed, that database tables are append-only, and that a failed PostgreSQL dump leaves no file.
+
+### Lab
+Only `victim-linux` and `victim-web` are started. The firewall, Suricata and the attacker are checked in the rendered configuration by `scripts/ci/check_compose.py lab-network`: internal network, no host port, no privileged mode, no Docker socket.
 
 ### Brute-force scenarios
 Events are synthetic sshd lines sent to Vector over syslog, with documentation addresses. No attack tool is used: injected events give exact times and counts, and need neither the lab nor its attacker.

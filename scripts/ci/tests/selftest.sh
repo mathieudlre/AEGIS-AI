@@ -273,6 +273,27 @@ D
   because compose "attacker: must not start with profile ai"
   expect compose "core without its engine is refused" 1 profile core ${core/siem-engine/}
   because compose "siem-engine: missing from profile core"
+  cat > "$d/lab.json" <<'J'
+{"name": "aegis", "networks": {"lab": {"name": "aegis_lab", "internal": true}, "siem": {"name": "aegis_siem"}},
+ "services": {"vector": {"networks": {"lab": null, "siem": null}}, "nats": {"networks": {"siem": null}},
+  "victim-linux": {"networks": {"lab": null}}, "suricata": {"network_mode": "service:victim-linux"}, "attacker": {"networks": {"lab": null}}}}
+J
+  lab() { "${PYTHON:-python3}" -I -c "import json, sys; c = json.load(sys.stdin); s = c['services']; $1; print(json.dumps(c))" < "$d/lab.json" | "${c[@]}" lab-network; }
+  expect compose "isolated lab passes" 0 lab pass
+  n=0
+  while IFS='|' read -r name reason change; do
+    n=$((n + 1)); expect compose "$name is refused" 1 lab "$change"
+    because compose "$reason"
+  done <<'D'
+lab network with a gateway|networks lab: not internal|c['networks']['lab']['internal'] = False
+attacker on the core network|attacker: must only use the lab network|s['attacker']['networks']['siem'] = None
+sensor on the host network|suricata: must only use the lab network|s['suricata']['network_mode'] = 'host'
+NATS on the lab network|nats: must not join the lab network|s['nats']['networks']['lab'] = None
+lab port on the host|victim-linux: publishes a port|s['victim-linux']['ports'] = [{'host_ip': '127.0.0.1', 'published': '12222'}]
+privileged attacker|attacker: too close to the host|s['attacker']['privileged'] = True
+attacker with the Docker socket|attacker: can control Docker|s['attacker']['volumes'] = [{'source': '/var/run/docker.sock'}]
+D
+  expect compose "all 7 lab defects were tried" 0 [ "$n" -eq 7 ]
   expect compose "unknown profile is not a pass" 2 profile labo $core
   : > "$d/bad.json"; expect compose "empty input is not a pass" 2 check "$d/bad.json"
 }
