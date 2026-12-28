@@ -42,7 +42,7 @@ enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
         /// Adresse de l'entrée de rejeu de Vector.
-        #[arg(long, env = "REPLAY_URL", default_value = "https://127.0.0.1:8080")]
+        #[arg(long, env = "REPLAY_URL", default_value = "https://127.0.0.1:18080")]
         url: String,
         /// Certificat de la CA du lab (par défaut : lab-ca.crt dans le dossier
         /// courant ou un dossier parent ; voir scripts/export_ca.ps1).
@@ -100,7 +100,7 @@ enum Command {
         #[arg(
             long,
             env = "SIEM_API_URL",
-            default_value = "http://127.0.0.1:9104",
+            default_value = "http://127.0.0.1:19104",
             global = true
         )]
         url: String,
@@ -124,7 +124,7 @@ enum Command {
         #[arg(
             long,
             env = "OPENSEARCH_URL",
-            default_value = "https://127.0.0.1:9200",
+            default_value = "https://127.0.0.1:19200",
             global = true
         )]
         url: String,
@@ -200,7 +200,7 @@ enum BenchCommand {
     },
     /// Charge réelle vers l'entrée HTTPS de Vector (événements Windows synthétiques).
     Load {
-        #[arg(long, env = "REPLAY_URL", default_value = "https://127.0.0.1:8080")]
+        #[arg(long, env = "REPLAY_URL", default_value = "https://127.0.0.1:18080")]
         url: String,
         #[arg(long, env = "SIEM_CA_FILE")]
         ca_file: Option<PathBuf>,

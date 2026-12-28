@@ -5,6 +5,7 @@
 #  4. tableau de bord « SIEM — vue d'exploitation » provisionné, non modifiable ;
 #  5. chaque requête du tableau de bord est acceptée par Prometheus, via Grafana.
 # Usage : ./scripts/check_observability.ps1   (après --profile observability up -d)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 $Grafana = 'http://127.0.0.1:3000'

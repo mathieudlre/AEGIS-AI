@@ -4,6 +4,7 @@
 #  - vérifie qu'une connexion SSH réussie ne produit PAS d'alerte ;
 #  - vérifie les métriques Prometheus du moteur et l'absence de doublons.
 # Usage : ./scripts/check_phase2.ps1   (stack démarrée)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'   # voir check_phase1.ps1 (stderr natif sous PS 5.1)
 Set-Location (Join-Path $PSScriptRoot '..')
 

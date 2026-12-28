@@ -6,6 +6,7 @@
 #  3. restauration des alertes et du journal SOAR sous un autre nom, mêmes comptes ;
 #  4. nettoyage (copies et snapshot de TEST uniquement).
 # Usage : ./scripts/check_backup.ps1   (stack démarrée)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . "$PSScriptRoot\lib\OpenSearch.ps1"

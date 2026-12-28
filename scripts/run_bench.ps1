@@ -13,6 +13,7 @@ param(
     [int]$Duration = 60,
     [int]$Seed = 42
 )
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')

@@ -220,6 +220,13 @@ jobs:
           docker compose --env-file .env.example --profile ai --profile observability config --quiet
           AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
             docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.ai-remote.yml --profile ai config --quiet
+      - name: No name, volume, image or port is shared with the original SIEM stack
+        shell: bash # pipefail: a failed "config" must fail the step
+        run: |
+          docker compose --env-file .env.example --profile '*' config --format json | python3 -I scripts/ci/check_compose.py
+          AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
+            docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.ai-remote.yml --profile '*' config --format json |
+            python3 -I scripts/ci/check_compose.py
       - name: CI and Compose use the same PostgreSQL image
         run: |
           image=$(docker compose --env-file .env.example config --images | grep '^postgres:' | sort -u)

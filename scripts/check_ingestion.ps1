@@ -6,6 +6,7 @@
 #     il part dans le stream DLQ, avec sa raison ;
 #  4. mesure (information) : part du brut dans la taille des documents.
 # Usage : ./scripts/check_ingestion.ps1
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')

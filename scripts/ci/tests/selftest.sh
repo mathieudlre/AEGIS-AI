@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test of the control scripts on synthetic data only. No imported code, no
 # network, no image download. Usage: selftest.sh WORK_ROOT
-# Images can be overridden with VECTOR_IMAGE and GITLEAKS_IMAGE.
+# Images can be overridden with VECTOR_IMAGE and GITLEAKS_IMAGE, Python with PYTHON.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2> /dev/null || pwd; })
 # shellcheck source=scripts/ci/lib.sh
 . "$here/lib.sh"
@@ -222,8 +222,46 @@ t_ownership() {
   docker container rm "$other" > /dev/null
 }
 
+t_compose() {
+  local d="$ROOT/compose" c=("${PYTHON:-python3}" -I "$here/check_compose.py") n=0 name change; mkdir -p "$d"
+  cat > "$d/good.json" <<J
+{"name": "aegis",
+ "services": {
+  "a": {"image": "aegis/a:dev", "build": {}, "ports": [{"host_ip": "127.0.0.1", "published": "19200", "target": 9200}]},
+  "b": {"image": "nats:2", "network_mode": "service:a", "ports": [{"host_ip": "127.0.0.1", "published": "14222", "target": 4222}]}},
+ "networks": {"lab": {"name": "aegis_lab"}}, "volumes": {"data": {"name": "aegis_data"}}}
+J
+  check() { "${c[@]}" < "$1"; }
+  # change PYTHON_STATEMENT: write a copy of the good configuration with one defect
+  change() { "${PYTHON:-python3}" -I -c "import json, sys; c = json.load(sys.stdin); s = c['services']; $1; print(json.dumps(c))" < "$d/good.json" > "$d/bad.json"; }
+  expect compose "isolated configuration passes" 0 check "$d/good.json"
+  because compose "^services=2 violations=0"
+  # One defect per line: name | expected reason | defect
+  while IFS='|' read -r name reason change; do
+    change "$change"; n=$((n + 1))
+    expect compose "$name is refused" 1 check "$d/bad.json"
+    because compose "$reason"
+  done <<'D'
+shared project name|project name: 'siem-lab'|c['name'] = 'siem-lab'
+fixed container name|fixed container name|s['a']['container_name'] = 'siem-opensearch'
+fixed network name|networks lab: name 'siem-lab'|c['networks']['lab']['name'] = 'siem-lab'
+volume of the other stack|volumes data: name 'siem-lab_data'|c['volumes']['data']['name'] = 'siem-lab_data'
+external volume|volumes data: name|c['volumes']['data']['external'] = True
+image tag of the other stack|image 'siem-lab/a:dev'|s['a']['image'] = 'siem-lab/a:dev'
+built image without the prefix|image 'other/a:dev'|s['a']['image'] = 'other/a:dev'
+network of a foreign container|joins a container outside|s['b']['network_mode'] = 'container:siem-nats'
+port of the other stack|port 9200 belongs to the other stack|s['a']['ports'][0]['published'] = '9200'
+port on all interfaces|not limited to 127.0.0.1|del s['a']['ports'][0]['host_ip']
+port used twice|port 19200 is already used by a|s['b']['ports'][0]['published'] = '19200'
+random host port|not a single fixed port|del s['a']['ports'][0]['published']
+D
+  expect compose "all 12 defects were tried" 0 [ "$n" -eq 12 ]
+  echo '{"name": "aegis", "services": {}}' > "$d/bad.json"; expect compose "no service is not a pass" 2 check "$d/bad.json"
+  : > "$d/bad.json"; expect compose "empty input is not a pass" 2 check "$d/bad.json"
+}
+
 siem_snapshot > "$ROOT/siem-before.txt"
-groups="vector cargo interrupt step exceptions gitleaks postgres ownership"
+groups="vector cargo interrupt step exceptions gitleaks postgres ownership compose"
 for g in $groups; do (set +e; "t_$g") > "$ROOT/results/$g.trace" 2>&1 & done
 wait
 siem_snapshot > "$ROOT/siem-after.txt"

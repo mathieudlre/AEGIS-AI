@@ -7,6 +7,7 @@
 #  5. aucun secret de .env dans les fichiers versionnés ;
 #  6. la chaîne complète fonctionne toujours (simulate_attacks.sh -> alertes).
 # Usage : ./scripts/check_phase7.ps1   (stack démarrée)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'   # voir check_phase1.ps1 (stderr natif sous PS 5.1)
 Set-Location (Join-Path $PSScriptRoot '..')
 

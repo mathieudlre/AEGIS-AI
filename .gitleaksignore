@@ -3,8 +3,8 @@
 
 # Public ID of the Sigma rule ti_auth_success_from_malicious_ip, not an API key
 129df1a6d514884c74aeacd7d9753ded67379ebc:scripts/check_phase4.ps1:generic-api-key:30
-/repo/scripts/check_phase4.ps1:generic-api-key:30
+/repo/scripts/check_phase4.ps1:generic-api-key:31
 
 # Invented token, sent by the lab attacker without a client certificate to test refusal
 129df1a6d514884c74aeacd7d9753ded67379ebc:scripts/check_phase6.ps1:curl-auth-header:258
-/repo/scripts/check_phase6.ps1:curl-auth-header:258
+/repo/scripts/check_phase6.ps1:curl-auth-header:259

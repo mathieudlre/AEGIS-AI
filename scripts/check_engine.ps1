@@ -7,6 +7,7 @@
 #  3. rechargement à chaud : un fichier de règles modifié est relu sans
 #     redémarrage, les groupes des corrélations inchangées sont conservés.
 # Usage : ./scripts/check_engine.ps1   (stack démarrée ; 15 min après un autre bruteforce)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')

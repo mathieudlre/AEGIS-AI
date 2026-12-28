@@ -27,4 +27,4 @@ done
 # Index pattern par défaut : les alertes
 curl -s -u "$AUTH" -H 'osd-xsrf: true' -H 'Content-Type: application/json' \
   -X POST "$OSD/api/opensearch-dashboards/settings" -d '{"changes":{"defaultIndex":"siem-alerts"}}' >/dev/null
-log "terminé : http://localhost:5601/app/dashboards#/view/siem-overview"
+log "terminé : http://localhost:15601/app/dashboards#/view/siem-overview"

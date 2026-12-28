@@ -7,6 +7,7 @@
 #     refusés (400), génération journalisée et audit intact.
 # Comptes nominatifs TEMPORAIRES (supprimés à la fin).
 # Usage : ./scripts/check_assets.ps1
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 $Api = 'http://localhost:9104'

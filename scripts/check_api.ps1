@@ -9,6 +9,7 @@
 # Comptes nominatifs TEMPORAIRES (supprimés à la fin) ; l'alerte utilisée est
 # produite exprès par un rejeu CloudTrail, puis close avec le verdict « benign ».
 # Usage : ./scripts/check_api.ps1
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')

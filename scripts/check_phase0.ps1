@@ -1,5 +1,6 @@
 ﻿# Vérifie que le socle de la phase 0 est opérationnel.
 # Usage : ./scripts/check_phase0.ps1   (depuis la racine du dépôt)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 

@@ -10,6 +10,7 @@
 #     Ollama n'a pas de sortie vers Internet.
 # Comptes nominatifs TEMPORAIRES (supprimés à la fin).
 # Usage : ./scripts/check_assistant.ps1   (./scripts/pull_model.ps1 puis --profile ai up -d)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')

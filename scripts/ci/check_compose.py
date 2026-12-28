@@ -1,0 +1,65 @@
+"""Refuse a Compose configuration that could touch the owner's other SIEM stack.
+
+Usage: docker compose [OPTIONS] config --format json | python3 -I check_compose.py
+Exit codes: 0 isolated, 1 at least one violation, 2 unusable input.
+"""
+
+import json
+import sys
+
+# Host ports published by the other stack
+SIEM_PORTS = {3000, 4222, 5601, 8025, 8080, 8222, 8686, 9090, 9100, 9101, 9104, 9200}
+
+
+def violations(config):
+    project = config.get("name", "")
+    # "aegis" locally, "aegis-<something>" for a disposable run
+    if project != "aegis" and not project.startswith("aegis-"):
+        yield f"project name: {project!r}"
+    for kind in ("networks", "volumes"):
+        for key, item in config.get(kind, {}).items():
+            name = (item or {}).get("name", "")
+            if (item or {}).get("external") or name != f"{project}_{key}":
+                yield f"{kind} {key}: name {name!r} is not scoped to the project"
+    used = {}
+    for service, spec in config["services"].items():
+        if "container_name" in spec:
+            yield f"{service}: fixed container name {spec['container_name']!r}"
+        image = spec.get("image", "")
+        if image.startswith("siem-lab/") or ("build" in spec and not image.startswith("aegis/")):
+            yield f"{service}: image {image!r}"
+        for key in ("network_mode", "pid", "ipc"):
+            if str(spec.get(key, "")).startswith("container:"):
+                yield f"{service}: {key} joins a container outside the project"
+        for port in spec.get("ports", []):
+            published = str(port.get("published", ""))
+            if port.get("host_ip") != "127.0.0.1":
+                yield f"{service}: port {published or '?'} is not limited to 127.0.0.1"
+            if not published.isdigit():
+                yield f"{service}: published port {published!r} is not a single fixed port"
+            elif int(published) in SIEM_PORTS:
+                yield f"{service}: port {published} belongs to the other stack"
+            elif published in used:
+                yield f"{service}: port {published} is already used by {used[published]}"
+            used[published] = service
+
+
+def main():
+    try:
+        config = json.load(sys.stdin)
+        count = len(config["services"])
+    except (ValueError, KeyError, TypeError) as error:
+        print(f"unusable configuration: {error!r}", file=sys.stderr)
+        return 2
+    if count == 0:
+        print("unusable configuration: no service", file=sys.stderr)
+        return 2
+    found = list(violations(config))
+    for line in found:
+        print(f"REFUSED {line}")
+    print(f"services={count} violations={len(found)}")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
