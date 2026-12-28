@@ -623,6 +623,7 @@ services:
     image: aegis/ai:${AEGIS_TAG:-dev}
     profiles: [ai]
     <<: *hardened
+    init: true                    # SIGTERM is not handled: ignored as PID 1, then killed
     # Pas de read_only : Compose refuse les secrets « environment » sur un service en
     # lecture seule (même limite que pg-backup). /tmp en tmpfs, modèles sur un volume.
     tmpfs:

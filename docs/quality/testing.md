@@ -17,11 +17,13 @@ Existing SIEM tests are the regression baseline. AEGIS adds isolation, rebuild a
 Without `SIEM_TEST_DATABASE_URL`, 14 `siem-api` tests return early and Cargo still reports them as passed. `scripts/ci/check_postgres_tests.sh` runs each one alone and requires the server log to show one database created and dropped. Add any new database test to `scripts/ci/postgres_tests.txt`; the script fails if the list and the source differ.
 
 ## Integration suite
-`bash scripts/ci/integration.sh WORK_ROOT` starts the core profile in a disposable Compose project named `aegis-it-<time>-<random>`, tests it and removes it. `WORK_ROOT` must be outside the repository. It needs Docker, Python and about 4.5 GiB of free memory. It is not part of CI yet.
+`bash scripts/ci/integration.sh WORK_ROOT` starts the core profile in a disposable Compose project named `aegis-it-<time>-<random>`, tests it and removes it. `WORK_ROOT` must be outside the repository. It needs Docker, Python and about 4.5 GiB of free memory, and takes about seven minutes. It is not part of CI yet. The [mapping](../assessment/legacy-checks-mapping.md) lists what replaces each former Windows check.
+
+Add `ai` as a second argument to also test `siem-ai`, without the language model. This part stays outside the required checks, because its image is about 1 GB.
 
 - The overlay `tests/integration/compose.test.yml` publishes no port and makes every network internal, so the stack cannot reach the Internet.
 - Credentials are random for each run and deleted at the end. Real keys in the calling shell are ignored.
-- The Python tests run in a container next to the services. A run with no test, or with a skipped test, fails.
+- The Python tests run in a container next to the services. A second one, `insider`, also has the NATS client certificate and the log folders that Vector reads. A run with no test, or with a skipped test, fails.
 - On failure, the last log lines are kept with the secrets removed. Cleanup only accepts a project named `aegis-it-*`, and the original SIEM containers are compared before and after.
 
 | Module | Checks |
@@ -30,8 +32,16 @@ Without `SIEM_TEST_DATABASE_URL`, 14 `siem-api` tests return early and Cargo sti
 | `test_bruteforce.py` | S-04, then S-03: exact alerts in OpenSearch and the API, one incident, three simulated responses |
 | `test_init.py` | Accounts, demo passwords, permissions, templates, retention, snapshots, streams |
 | `test_rerun.py` | Same definitions and no lost event after the scripts run again |
+| `test_sources.py` | Exact events and alerts of Linux, auditd, Windows, CloudTrail, Microsoft 365 and firewall samples |
+| `test_ingestion.py` | Raw event, fingerprint, deduplication, dead letters |
+| `test_engine_before.py`, `test_engine_after.py` | One brute force that crosses an engine restart and a rule reload |
+| `test_api.py`, `test_incidents.py` | Roles, CSRF, concurrent changes, search limits, priority, assets, reports, incident life |
+| `test_soar.py` | Responses stay simulated; decisions and direct access are refused |
+| `test_notify.py`, `test_observability.py` | Grouped mail in Mailpit; Dashboards and Grafana |
+| `test_hardening.py`, `test_backup.py`, `test_tampered.py` | Certificates, account rights, restored copies, detection of a changed audit record |
+| `ai_probe.py`, `test_ai.py` | Optional: rights of `siem-ai`, one explained anomaly alert |
 
-The script also checks that the certificates survive a second run, that a missing or wrong password stops the initialization, and that every service stops without being killed.
+The script also checks that the certificates survive a second run, that a missing or wrong password stops the initialization, that every service stops without being killed, that database tables are append-only, and that a failed PostgreSQL dump leaves no file.
 
 ### Brute-force scenarios
 Events are synthetic sshd lines sent to Vector over syslog, with documentation addresses. No attack tool is used: injected events give exact times and counts, and need neither the lab nor its attacker.

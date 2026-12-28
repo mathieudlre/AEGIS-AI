@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Start AEGIS in a disposable Compose project, test it, remove it. The core first,
 # alone, then the mail server and the dashboards.
-# Usage: integration.sh WORK_ROOT   (a folder outside the repository)
+# Usage: integration.sh WORK_ROOT [ai]   (a folder outside the repository)
+# "ai" also tests siem-ai, without the language model. Its image is about 1 GB.
 # Needs Docker, about 4.5 GiB of memory and Python (override with PYTHON).
 # Credentials are random and live only in WORK_ROOT/<run>, deleted at the end.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2> /dev/null || pwd; })
@@ -180,6 +181,11 @@ restored_backup() {
 tampered() {
   sql postgres siem "ALTER TABLE audit_log DISABLE TRIGGER USER; UPDATE audit_log SET doc = replace(doc, '\"actor\":\"', '\"actor\":\"evil-') WHERE seq = 2" && tests test_tampered
 }
+# Optional AI profile, without the language model. Not part of the required checks.
+start_ai() { compose up -d --no-deps --wait --wait-timeout 240 siem-ai; }
+anomaly() {
+  compose exec -T siem-ai python -m siem_ai publish-test | tail -1 > "$W/data/anomaly.txt" && tests test_ai
+}
 clean_stop() {
   compose --profile '*' stop -t 30
   docker ps -aq --filter "label=$LABEL" |
@@ -228,6 +234,13 @@ step restored-backup restored_backup
 step dashboards start_dashboards
 step observability tests test_observability
 started=17 # core, mail server and dashboards
+if [ "${2:-}" = ai ]; then
+  started=18
+  step ai-build compose --profile ai build siem-ai
+  step ai-start start_ai
+  step ai-privileges compose exec -T siem-ai python - < tests/integration/ai_probe.py
+  step ai-anomaly anomaly
+fi
 step tampered tampered
 docker ps -q --filter "label=$LABEL" | xargs docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' > "$W/logs/memory.log"
 step clean-stop clean_stop
