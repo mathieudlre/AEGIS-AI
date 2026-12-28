@@ -1,6 +1,6 @@
 # System architecture — target
 
-This describes the target. The SIEM has not been imported, and tenant isolation does not exist yet. Decisions are in the [ADRs](../adr/index.md).
+This describes the target. The SIEM is imported unchanged, and tenant isolation does not exist yet. Decisions are in the [ADRs](../adr/index.md).
 
 ## Context (C4 level 1)
 ```mermaid

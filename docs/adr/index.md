@@ -17,4 +17,4 @@ ADR-001, 002 and 006 replace starter-kit proposals that were never accepted. The
 - [ADR-011: Static public demonstration](011.md)
 - [ADR-012: Stable event and alert identity](012.md)
 
-The SIEM has its own ADRs, numbered 0001 onward. After import they stay under their original numbers as historical records. If they conflict with an accepted AEGIS ADR, the AEGIS ADR prevails.
+The SIEM has its own ADRs, numbered 0001 onward. They are archived under their original numbers as historical records, with a [mapping table](../legacy/siem/INDEX.md#decision-mapping). Write `SIEM-ADR-0001` for those and `AEGIS-ADR-001` for these. If they conflict with an accepted AEGIS ADR, the AEGIS ADR prevails.

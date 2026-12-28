@@ -1,0 +1,71 @@
+# Provenance of the imported SIEM
+
+AEGIS Sentinel is built on a snapshot of the owner's public SIEM repository, imported without its history ([AEGIS-ADR-009](docs/adr/009.md)).
+
+| Item | Value |
+|---|---|
+| Source | https://github.com/mathieudlre/SIEM |
+| Source commit (SHA-256) | `e0d90888894b64a88ce69831a46bd4d83343e8eb104ff5232df8fa55982d7099` |
+| Source tree (SHA-256) | `1b547a2a43257ec32289a8dc6210733d8617fee70c5dfba9efafd056dc19fd30` |
+| Import date | 2026-12-28 |
+| Import commit in AEGIS (SHA-1) | `f0929bf`, "feat: import SIEM snapshot e0d90888" |
+| Tracked files in the source | 457 |
+| Retained, byte-identical | 447 (402 in use, 45 archived) |
+| Excluded | 10 |
+
+The source repository uses the SHA-256 Git object format and AEGIS uses SHA-1. Git objects and history cannot be shared between them, so file contents were copied and checked individually. Object IDs therefore differ between the two repositories.
+
+- [Import manifest](docs/assessment/siem-import-manifest.tsv): one line for each of the 457 source files.
+- [Import verification report](docs/assessment/siem-import-report.md): checks, results and limits.
+- [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Where files went
+
+| Source | Destination |
+|---|---|
+| Application code, rules, configuration, scripts, tests, benchmarks, lab, Compose files, `.env.example` | Same path |
+| `docs/`, `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `LEARNING.md` | [`docs/legacy/siem/`](docs/legacy/siem/INDEX.md) |
+| `.github/`, `.gitignore`, `.gitattributes`, `.gitleaksignore` | `docs/legacy/siem/repository-config/`, renamed so that they stay inactive |
+| `deploy/kubernetes/` | Not imported |
+
+## Exclusions
+
+The 10 excluded files are all under `deploy/kubernetes/`: `README.md`, `api.yaml`, `config.yaml`, `engine.yaml`, `kustomization.yaml`, `namespace.yaml`, `networkpolicy.yaml`, `rules-volume.patch.yaml`, `rules/kustomization.yaml` and `sync-rules.sh`.
+
+Reason: Kubernetes is outside the MVP ([AEGIS-ADR-001](docs/adr/001.md)). Consequences:
+
+- The `kubernetes` job of the archived CI workflow cannot run. AEGIS-003 must remove it.
+- Four links in the archived documentation are dead.
+- No imported code, test or Compose file depends on this folder.
+
+Untracked files of the owner's working copy, such as `.env`, `secrets/` and downloaded datasets, were never read or copied by the import. It reads committed Git objects only.
+
+## Public laboratory test data
+
+Exception approved by the owner on 2026-12-28. It covers these items only:
+
+| File | Content |
+|---|---|
+| `collectors/vector/tests/windows_test.yaml` | The first two test inputs are real Windows events (Security 4688 and Sysmon 10) |
+| `tests/detection/win_lsass_dump_comsvcs/match_otrf_rundll32_minidump.json` | A synthetic event that reuses the command line of the first one |
+
+- **Origin:** OTRF Security-Datasets, commit `d9d40ef123d2c87d5d3df28c96bcab4f0faccc87`, `datasets/atomic/windows/credential_access/host/psh_lsass_memory_dump_comsvcs.zip`, MIT License.
+- **Checked on 2026-12-28:** the archive matches the Git object of that commit. All 23 original fields match, one message being truncated by the SIEM author. The files contain no secret, e-mail address or account SID. Host and account names belong to the public lab recording.
+- **Classification:** public laboratory test data.
+- **Permitted use:** testing and validation only. Never execute the embedded command lines. Never send these events to an external LLM provider.
+
+All other samples are described as synthetic by the SIEM. A pattern search for public IP addresses, e-mail addresses, user paths and the owner's name found only example domains, documentation or test constants, and fictitious users.
+
+## Licensing status
+
+- The SIEM declares `MIT` in `engine/Cargo.toml`, inherited by its 13 crates. It has no `LICENSE` file.
+- All `Cargo.toml` files and `engine/deny.toml` are unchanged. Removing the MIT declaration is deferred to AEGIS-003 and needs explicit owner approval.
+- The AEGIS license is undecided until AEGIS-021. Until then, no reuse rights are granted for AEGIS. The copy already published in the SIEM repository is unaffected.
+
+## Reading imported references
+
+Comments in the imported code keep their original wording. `ADR-0001` to `ADR-0012` in that code mean the legacy SIEM decisions, not the AEGIS ones. New documents write `SIEM-ADR-0001` and `AEGIS-ADR-001`. Paths such as `docs/AI_ENGINE.md` in imported files now point to `docs/legacy/siem/docs/`.
+
+## Later changes
+
+Later SIEM fixes are ported by hand and cite their source commit. There is no automatic synchronization. The SIEM repository is never modified from here.

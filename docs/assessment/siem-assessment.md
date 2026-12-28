@@ -1,6 +1,6 @@
 # Existing SIEM: technical assessment
 
-Subject: `https://github.com/mathieudlre/SIEM`, commit `e0d90888894b64a88ce69831a46bd4d83343e8eb`.
+Subject: `https://github.com/mathieudlre/SIEM`, commit `e0d90888894b64a88ce69831a46bd4d83343e8eb104ff5232df8fa55982d7099` (SHA-256).
 Assessment date: 2026-12-28. Status: input to the [ADRs](../adr/index.md), accepted on 2026-12-28.
 
 ## Conclusion

@@ -1,0 +1,10 @@
+# Reviewed false positives, one exact finding per line. Every entry needs a reason.
+# "git" scans use <commit>:<file>:<rule>:<line>; "dir" scans of /repo use <path>:<rule>:<line>.
+
+# Public ID of the Sigma rule ti_auth_success_from_malicious_ip, not an API key
+f0929bfedd93994746b9c941c6355f083ec0b2a5:scripts/check_phase4.ps1:generic-api-key:30
+/repo/scripts/check_phase4.ps1:generic-api-key:30
+
+# Deliberately invalid token: the lab check verifies that the agent rejects it
+f0929bfedd93994746b9c941c6355f083ec0b2a5:scripts/check_phase6.ps1:curl-auth-header:258
+/repo/scripts/check_phase6.ps1:curl-auth-header:258
