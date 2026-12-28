@@ -1,32 +1,59 @@
+# Secrets: never commit
 .env
 .env.*
 !.env.example
 *.pem
 *.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets/
+lab-ca.crt
+
+# Terraform and OpenTofu state, plans and variables
 *.tfstate
 *.tfstate.*
 *.tfplan
-.terraform/
-terraform.tfvars
 *.tfvars
 !*.tfvars.example
+.terraform/
+
+# Backups and database dumps
+/backups/
+*.dump
+*.sql.gz
+*.age
+
+# Local Claude Code settings
 .claude/settings.local.json
 CLAUDE.local.md
-node_modules/
-.next/
-dist/
-build/
+
+# Rust
+target/
+**/*.rs.bk
+
+# Python
 .venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-coverage/
 .coverage
-playwright-report/
-test-results/
+
+# Downloaded datasets; only instructions are versioned
+/datasets/*
+!/datasets/.gitkeep
+!/datasets/README.md
+
+# Logs, except synthetic fixtures
 *.log
-data/
-backups/
+!lab/**/*.log
+!tests/**/*.log
+
+# Editor and system files
+.idea/
+.vscode/
 .DS_Store
 Thumbs.db
