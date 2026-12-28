@@ -10,7 +10,7 @@ import unittest
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-from siem import DATA, admin, api, drained, ssh_events, stored_events, streams, wait_until
+from siem import drained, read, ssh_events, stored_alerts, stored_events, streams, wait_until
 
 START = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=50)
 BRUTEFORCE = "16a133d2-dbfa-4fbf-bed4-6822d1da1862"
@@ -30,18 +30,6 @@ def send(events, total, host):
     wait_until(f"{len(events)} events in NATS", lambda: streams()["EVENTS"]["state"]["messages"] == before + len(events))
     wait_until("engine has processed the events", lambda: drained("EVENTS"))
     wait_until(f"{total} stored events", lambda: stored_events(host) == total)
-
-
-def read(path):
-    status, body = api("GET", path, (DATA / "viewer.token").read_text().strip())
-    assert status == 200, (path, status, body)
-    return body
-
-
-def stored_alerts():
-    status, body = admin("POST", "siem-alerts-*/_search", {"size": 100})
-    assert status == 200, body
-    return [hit["_source"] for hit in body["hits"]["hits"]]
 
 
 class Scenarios(unittest.TestCase):
