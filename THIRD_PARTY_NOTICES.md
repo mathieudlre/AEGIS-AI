@@ -59,6 +59,7 @@ SOFTWARE.
 - **Format:** the rules use the Sigma specification, which the SIEM records as public domain: https://github.com/SigmaHQ/sigma-specification. That status was not re-verified.
 - **Rules:** all rules in `rules/sigma/` and `rules/statistical/` name "SIEM lab" as author.
 - **Check:** compared with the 4,068 rule files of SigmaHQ commit `7e5653f48a85fd2e12f79f2ead7451776e49dce0`. No rule ID is shared. The only identical lines of 24 characters or more are generic tags, field names, conditions and one public user-agent string. No copied rule was found.
+- **Contradiction in the archive:** the legacy `LICENCES.md`, `README.md` and `REPOSITORY_ANALYSIS.md` mention rules derived from SigmaHQ with attribution kept. No such rule or attribution exists in the imported snapshot. The comparison would not detect a rule that was adapted and reworded, but the owner confirmed on 2026-12-28 that no rule was adapted from SigmaHQ.
 - **Consequence:** no Detection Rule License (DRL) notice is currently required. Any rule imported from SigmaHQ later must keep its author, link and DRL 1.1 notice: https://github.com/SigmaHQ/Detection-Rule-License
 
 ## Dependencies
@@ -67,7 +68,7 @@ SOFTWARE.
 Listed in `engine/Cargo.lock` and restricted to permissive licenses by `engine/deny.toml`. Sigma evaluation uses `rsigma` (MIT, pinned). `cargo deny` was not run in AEGIS; that belongs to AEGIS-003. Binary distributions must include the license texts of their crates.
 
 ### Python packages
-Direct packages are listed in `ai/requirements.txt` and `ai/requirements-dev.txt`. Their licenses, and those of transitive packages, have not been inventoried.
+Direct packages are listed in `ai/requirements.txt` and `ai/requirements-dev.txt`. Their licenses, and those of transitive packages, have not been inventoried; this is tracked in AEGIS-003.
 
 ### Containers run beside the application
 Used unmodified and not redistributed by this repository. Licenses as recorded by the SIEM on 2026-12-14, not re-verified.
@@ -85,7 +86,7 @@ Used unmodified and not redistributed by this repository. Licenses as recorded b
 | nmap (lab) | NPSL |
 | hydra (lab) | AGPL-3.0 |
 
-Do not redistribute lab images. The Suricata image downloads the ET Open rules at build time, and their terms have not been verified.
+Do not redistribute lab images. The Suricata image downloads the ET Open rules at build time, and their terms have not been verified; this is tracked in AEGIS-021. The table does not cover base images or the Debian and Alpine packages installed in lab images, such as nftables, rsyslog and OpenSSH; AEGIS-021 completes it.
 
 ## Runtime attribution requirements
 

@@ -58,12 +58,13 @@ One early scan of an archive stream processed 0 bytes and proved nothing. It was
 
 ## Approved exception
 
-The Definition of Done requires existing SIEM tests to pass. On 2026-12-28 the owner approved deferring application tests to AEGIS-003. Not run: Rust, Python, Vector, promtool, Compose validation, `cargo deny`, image builds and `check_*.ps1`.
+The Definition of Done requires existing SIEM tests to pass. On 2026-12-28 the owner approved deferring application tests to AEGIS-003. Not run: Rust, Python, Vector, promtool, Compose validation, `cargo deny` and image builds. The `check_*.ps1` scripts were not run either; AEGIS-004 replaces them.
 
 ## Known limitations
 
 - The archived CI cannot be enabled as is: its `kubernetes` job needs excluded files.
 - Comments in 10 imported files cite `docs/...` paths that are now under `docs/legacy/siem/docs/`. `siemctl coverage` examples still suggest `../docs/COVERAGE.md`.
+- `benchmarks/results/2026-12-20-f1f3e8f/REPORT.md` links to `docs/BENCHMARKS.md`, now archived. `scripts/run_bench.ps1` writes the same link in new reports.
 - Known issues of the SIEM are imported too, including the Pillow advisory and findings S1 to S8 of the [assessment](siem-assessment.md).
 - Imported code comments, messages and archived documents are in French.
 - A clean secret scan or pattern search does not prove that nothing sensitive exists.
@@ -90,4 +91,4 @@ awk -F'\t' 'NR>1 && $7!="excluded" {print $6, $2}' docs/assessment/siem-import-m
 
 ## Rollback
 
-Before merge, abandon the branch. After merge, revert the documentation, import and line-ending commits in that order, without rewriting history. This restores the previous `.env.example` and removes only the files added by the import. Merge with a merge commit, not a squash: the provenance documents and `.gitleaksignore` cite commit `f0929bf`.
+Before merge, abandon the branch. After merge, revert the documentation commits (newest first), then the import and line-ending commits, without rewriting history. This restores the previous `.env.example` and removes only the files added by the import. Merge with a merge commit, not a squash: the provenance documents and `.gitleaksignore` cite commit `f0929bf`.

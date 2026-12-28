@@ -41,9 +41,9 @@ Useful AEGIS documents: [SIEM assessment](../../assessment/siem-assessment.md), 
 | SIEM-ADR-0004: PostgreSQL for business state | [AEGIS-ADR-002](../../adr/002.md), [003](../../adr/003.md), [008](../../adr/008.md) | Modified | Also stores identities and sessions; tenant row-level security |
 | SIEM-ADR-0005: `siem-api` as the only human entry point | [AEGIS-ADR-001](../../adr/001.md) | Preserved | Interface redesign after the MVP |
 | SIEM-ADR-0006: local Argon2id accounts and roles | [AEGIS-ADR-003](../../adr/003.md) | Modified | Accounts move from a file to PostgreSQL; roles per tenant; approval separated from administration |
-| SIEM-ADR-0007: internal mutual TLS | [AEGIS-ADR-010](../../adr/010.md) | Modified | Extended to remote inference; one authority per environment planned in AEGIS-022 |
-| SIEM-ADR-0008: hash-chained audit log | [AEGIS-ADR-008](../../adr/008.md) | Modified | One chain per tenant plus a platform chain |
-| SIEM-ADR-0009: separate, local-first AI service | [AEGIS-ADR-004](../../adr/004.md), [010](../../adr/010.md) | Modified | Adds routing, budgets, queue and cache. The model still has no tools |
+| SIEM-ADR-0007: internal mutual TLS | [AEGIS-ADR-010](../../adr/010.md) | Modified | Extended to remote inference through WireGuard, which the SIEM had rejected as too heavy; one authority per environment planned in AEGIS-022 |
+| SIEM-ADR-0008: hash-chained audit log | [AEGIS-ADR-008](../../adr/008.md) | Modified | One chain per tenant plus a platform chain; authorized purge after verified archival, where the SIEM forbids any deletion |
+| SIEM-ADR-0009: separate, local-first AI service | [AEGIS-ADR-004](../../adr/004.md), [010](../../adr/010.md) | Modified | Adds routing, budgets, queue and cache. The model has no tools; the original decision allowed read-only ones, but they were never implemented |
 | SIEM-ADR-0010: CI and supply-chain checks | None; see [DevSecOps](../../quality/devsecops.md) | Preserved | Inactive in AEGIS until AEGIS-003 |
 | SIEM-ADR-0011: Compose target, Kubernetes demo | [AEGIS-ADR-005](../../adr/005.md), [001](../../adr/001.md) | Partly superseded | Compose kept; Kubernetes excluded; Terraform replaces OpenTofu |
 | SIEM-ADR-0012: correlation state in NATS KV | [AEGIS-ADR-002](../../adr/002.md), [008](../../adr/008.md) | Modified | Tenant added to every state key |

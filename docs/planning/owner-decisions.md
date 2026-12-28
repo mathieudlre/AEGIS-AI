@@ -35,7 +35,7 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 - The Pillow security exception needs separate approval during AEGIS-003.
 - ARM64 benchmarks must run on native hardware. Free native CI runners come first, when technically sufficient. A temporary OCI VM needs its own approval.
 - Backup decryption keys are kept in a password manager, with an independent offline recovery copy.
-- Two OTRF laboratory events and one derived test case are the only real telemetry allowed. They are for testing only and are never sent to an external LLM ([details](../../PROVENANCE.md#public-laboratory-test-data)).
+- Two OTRF laboratory events and one derived test case are the only real telemetry allowed. They are for testing only and are never sent to an external LLM. The scripts that download full OTRF datasets must not be run until AEGIS-004 replaces them ([details](../../PROVENANCE.md#public-laboratory-test-data)).
 - The MIT declaration in the Rust manifests stays until AEGIS-003; removing it needs explicit approval.
 - SOAR stays in simulation mode during the MVP.
 - The Claude Code delegation setup is preserved: Haiku for exploration, Opus for architectural reasoning.

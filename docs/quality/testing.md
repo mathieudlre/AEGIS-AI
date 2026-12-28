@@ -35,6 +35,9 @@ Two tenants contain the same usernames, addresses and events. Each row needs a t
 | Retention | Purging one tenant leaves the other unchanged | 023 |
 | Backup restore | Isolation tests pass after restore | 016 |
 
+## Test data
+Tests use synthetic data, with one exception: the OTRF laboratory extracts listed in [PROVENANCE.md](../../PROVENANCE.md#public-laboratory-test-data). Use them for testing only. Never execute their command lines and never send them to an external LLM provider, including through development agents.
+
 ## Benchmarks
 Record hardware, architecture, limits, versions, dataset, rate, duration and number of runs. Report p50, p95, failures and lost events. Repeat runs and show variation.
 

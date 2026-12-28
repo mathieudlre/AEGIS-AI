@@ -100,7 +100,7 @@ benchmarks/    Methods and dated results
 contracts/     API and event contracts
 docs/          Design, decisions and operations
 ```
-AEGIS-002 imports the SIEM with its original paths. Compose files move to `deploy/` in AEGIS-004. The starter folders `infrastructure/` and `labs/` merge into `deploy/` and `lab/` at that time.
+AEGIS-002 imported the SIEM with its original paths, except its documentation, now in `docs/legacy/siem/`. Compose files move to `deploy/` in AEGIS-004. The starter folders `infrastructure/` and `labs/` merge into `deploy/` and `lab/` at that time.
 
 ## Failure behavior
 

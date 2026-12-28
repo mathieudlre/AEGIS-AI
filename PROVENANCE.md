@@ -53,6 +53,7 @@ Exception approved by the owner on 2026-12-28. It covers these items only:
 - **Checked on 2026-12-28:** the archive matches the Git object of that commit. All 23 original fields match, one message being truncated by the SIEM author. The files contain no secret, e-mail address or account SID. Host and account names belong to the public lab recording.
 - **Classification:** public laboratory test data.
 - **Permitted use:** testing and validation only. Never execute the embedded command lines. Never send these events to an external LLM provider.
+- **Downloads are not covered:** `scripts/fetch_datasets.ps1` downloads two full OTRF datasets, and `scripts/check_phase3.ps1` calls it when they are missing. Do not run either script in AEGIS until AEGIS-004 replaces them.
 
 All other samples are described as synthetic by the SIEM. A pattern search for public IP addresses, e-mail addresses, user paths and the owner's name found only example domains, documentation or test constants, and fictitious users.
 
@@ -65,6 +66,11 @@ All other samples are described as synthetic by the SIEM. A pattern search for p
 ## Reading imported references
 
 Comments in the imported code keep their original wording. `ADR-0001` to `ADR-0012` in that code mean the legacy SIEM decisions, not the AEGIS ones. New documents write `SIEM-ADR-0001` and `AEGIS-ADR-001`. Paths such as `docs/AI_ENGINE.md` in imported files now point to `docs/legacy/siem/docs/`.
+
+## Before running the stack
+
+- A plain `docker compose up` also starts the lab victim, its response agent and the attacker container, because they have no profile yet. AEGIS-004 changes this. The lab network is internal and SOAR stays in `dry-run`.
+- Copying `.env.example` without editing it leaves `CHANGE_ME` passwords that Compose accepts. `scripts/init_env.ps1` generates random values.
 
 ## Later changes
 
