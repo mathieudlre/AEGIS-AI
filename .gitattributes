@@ -1,2 +1,15 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# LF everywhere by default, on every platform.
+# Configuration files and shell scripts are mounted into Linux containers,
+# where CRLF breaks parsing or the shebang line.
+* text=auto eol=lf
+
+# PowerShell scripts use the Windows convention
+*.ps1 text eol=crlf
+
+# Binary files: never convert
+*.png   binary
+*.jpg   binary
+*.pcap  binary
+*.evtx  binary
+*.gz    binary
+*.zip   binary
