@@ -213,6 +213,11 @@ step ingestion insider_tests test_ingestion
 step engine-state insider_tests test_engine_before
 step engine-restart restart_engine
 step engine-resume tests test_engine_after
+step api tests test_api
+step incidents tests test_incidents
+step soar tests test_soar
+step append-only append_only
+step audited audited
 started=14 # core
 docker ps -q --filter "label=$LABEL" | xargs docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' > "$W/logs/memory.log"
 step clean-stop clean_stop
