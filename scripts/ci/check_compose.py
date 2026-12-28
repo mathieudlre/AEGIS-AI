@@ -1,6 +1,8 @@
 """Refuse a Compose configuration that could touch the owner's other SIEM stack.
 
-Usage: docker compose [OPTIONS] config --format json | python3 -I check_compose.py
+Usage: docker compose [OPTIONS] config --format json | python3 -I check_compose.py [PROFILE]
+With PROFILE (core, ai, observability or lab), the services must also be exactly
+those of core plus that profile. "core" is a plain "docker compose up".
 Exit codes: 0 isolated, 1 at least one violation, 2 unusable input.
 """
 
@@ -9,6 +11,17 @@ import sys
 
 # Host ports published by the other stack
 SIEM_PORTS = {3000, 4222, 5601, 8025, 8080, 8222, 8686, 9090, 9100, 9101, 9104, 9200}
+
+CORE = {
+    "certs-init", "nats", "opensearch", "pg-backup", "postgres", "prometheus", "siem-api",
+    "siem-api-migrate", "siem-engine", "siem-init", "siem-notify", "siem-soar", "storage-init", "vector",
+}
+PROFILES = {
+    "core": set(),
+    "ai": {"ollama", "siem-ai"},
+    "observability": {"dashboards-init", "grafana", "opensearch-dashboards"},
+    "lab": {"attacker", "lab-firewall", "mailpit", "suricata", "victim-linux", "victim-web"},
+}
 
 
 def violations(config):
@@ -44,7 +57,19 @@ def violations(config):
             used[published] = service
 
 
+def profile_violations(services, profile):
+    expected = CORE | PROFILES[profile]
+    for service in sorted(services - expected):
+        yield f"{service}: must not start with profile {profile}"
+    for service in sorted(expected - services):
+        yield f"{service}: missing from profile {profile}"
+
+
 def main():
+    profile = sys.argv[1] if len(sys.argv) > 1 else None
+    if len(sys.argv) > 2 or (profile is not None and profile not in PROFILES):
+        print(f"unknown profile: {sys.argv[1:]}", file=sys.stderr)
+        return 2
     try:
         config = json.load(sys.stdin)
         count = len(config["services"])
@@ -55,6 +80,8 @@ def main():
         print("unusable configuration: no service", file=sys.stderr)
         return 2
     found = list(violations(config))
+    if profile:
+        found += profile_violations(set(config["services"]), profile)
     for line in found:
         print(f"REFUSED {line}")
     print(f"services={count} violations={len(found)}")

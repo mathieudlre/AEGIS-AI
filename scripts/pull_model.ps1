@@ -16,4 +16,4 @@ docker volume create aegis_ollama-models | Out-Null
 $script = "ollama serve >/dev/null 2>&1 & sleep 3; ollama pull '$Model' && ollama show '$Model' && ollama list"
 docker run --rm -v aegis_ollama-models:/root/.ollama --entrypoint sh $image -c $script 2>$null
 if ($LASTEXITCODE -ne 0) { throw "échec du téléchargement de $Model" }
-Write-Host "Modèle prêt. Démarrage : docker compose --profile ai up -d" -ForegroundColor Green
+Write-Host "Modèle prêt. Définir AI_URL dans .env (voir .env.example), puis : docker compose --profile ai up -d" -ForegroundColor Green

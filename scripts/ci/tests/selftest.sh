@@ -257,6 +257,23 @@ random host port|not a single fixed port|del s['a']['ports'][0]['published']
 D
   expect compose "all 12 defects were tried" 0 [ "$n" -eq 12 ]
   echo '{"name": "aegis", "services": {}}' > "$d/bad.json"; expect compose "no service is not a pass" 2 check "$d/bad.json"
+  # Expected core, written here on purpose instead of being read from the script
+  local core="certs-init nats opensearch pg-backup postgres prometheus siem-api siem-api-migrate siem-engine siem-init siem-notify siem-soar storage-init vector"
+  profile() { # profile PROFILE SERVICE...: check a configuration that has these services
+    local p=$1; shift
+    "${PYTHON:-python3}" -I -c 'import json, sys; print(json.dumps({"name": "aegis", "services": {s: {} for s in sys.argv[1:]}}))' "$@" | "${c[@]}" "$p"
+  }
+  expect compose "core alone passes" 0 profile core $core
+  expect compose "core plus ai passes" 0 profile ai $core siem-ai ollama
+  for name in attacker suricata victim-linux mailpit grafana ollama unknown; do
+    expect compose "$name in the default start is refused" 1 profile core $core $name
+    because compose "$name: must not start with profile core"
+  done
+  expect compose "attacker in the ai profile is refused" 1 profile ai $core siem-ai ollama attacker
+  because compose "attacker: must not start with profile ai"
+  expect compose "core without its engine is refused" 1 profile core ${core/siem-engine/}
+  because compose "siem-engine: missing from profile core"
+  expect compose "unknown profile is not a pass" 2 profile labo $core
   : > "$d/bad.json"; expect compose "empty input is not a pass" 2 check "$d/bad.json"
 }
 

@@ -70,7 +70,7 @@ Comments in the imported code keep their original wording. `ADR-0001` to `ADR-00
 ## Before running the stack
 
 - Since AEGIS-004, AEGIS shares no project, container, network, volume, image name or default host port with the original SIEM, so both can exist on one computer. `scripts/ci/check_compose.py` verifies it in CI. Do not set `COMPOSE_PROJECT_NAME` to `siem-lab`.
-- A plain `docker compose up` also starts the lab victim, its response agent and the attacker container, because they have no profile yet. AEGIS-004 changes this. The lab network is internal and SOAR stays in `dry-run`.
+- A plain `docker compose up` starts the core only. AI, observability and the lab need `--profile`; see [the profiles](docs/architecture/system.md#deployment-profiles). The lab network is internal and SOAR stays in `dry-run`.
 - Copying `.env.example` without editing it leaves `CHANGE_ME` passwords that Compose accepts. `scripts/init_env.ps1` generates random values.
 
 ## Later changes
@@ -90,6 +90,7 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-004 | `engine/Dockerfile`, `lab/victim-linux/Dockerfile` | BuildKit caches named `aegis-*`, no longer shared with SIEM builds |
 | AEGIS-004 | `engine/crates/siemctl/src/main.rs`, `engine/crates/siem-api/static/index.html`, `config/`, `dashboards/`, `scripts/add_os_user.ps1`, `scripts/lib/SiemUsers.ps1`, `scripts/pull_model.ps1` | Default ports, links, comments and volume name follow the new names |
 | AEGIS-004 | `docker-compose.yml`, `docker-compose.ai-remote.yml` | Moved to `deploy/`; relative paths start with `../`. `COMPOSE_FILE` in `.env.example`, `.github/workflows/ci.yml`, `scripts/pull_model.ps1`, `scripts/test_vector.ps1` and comments follow |
+| AEGIS-004 | `deploy/docker-compose.yml`, `.env.example` | Profiles `lab` and `observability` added; `SMTP_URL` and `AI_URL` empty by default |
 | AEGIS-004 | 18 `scripts/check_*.ps1`, `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 
 ## History rewrite
