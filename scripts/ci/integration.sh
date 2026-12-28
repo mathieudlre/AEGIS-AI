@@ -218,11 +218,17 @@ step incidents tests test_incidents
 step soar tests test_soar
 step mail start_mail
 step notify insider_tests test_notify
+step hardening hardening
+step verified-tls verified_tls
 step append-only append_only
 step audited audited
+step snapshot tests test_backup
+step failed-backup failed_backup
+step restored-backup restored_backup
 step dashboards start_dashboards
 step observability tests test_observability
 started=17 # core, mail server and dashboards
+step tampered tampered
 docker ps -q --filter "label=$LABEL" | xargs docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' > "$W/logs/memory.log"
 step clean-stop clean_stop
 finish
