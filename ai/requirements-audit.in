@@ -1,0 +1,2 @@
+# Vulnerability scanner used in CI, not installed in any image.
+pip-audit==2.10.1
