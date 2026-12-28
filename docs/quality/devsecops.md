@@ -26,6 +26,6 @@ Build AMD64 and ARM64 images, scan both, and record digests, SBOM and migration 
 - CI data is synthetic, except the OTRF extracts in [PROVENANCE.md](../../PROVENANCE.md#public-laboratory-test-data).
 - Suites that read these extracts run through `scripts/ci/run_filtered.sh`. It prints test names, results and counts, keeps the exit code, and deletes the raw output. Never upload raw output as an artifact.
 - A check that processed nothing fails.
-- `scripts/ci/check_compose.py` reads the rendered Compose configuration and refuses any name, volume, image or host port that could touch the original SIEM stack. With a profile name, it also requires the exact list of services of that profile, and for `lab` an isolated network. Run it before starting AEGIS after a Compose change.
+- `scripts/ci/check_compose.py` reads the rendered Compose configuration and refuses any name, volume, image or host port that could touch the original SIEM stack, and any service that uses the network or processes of the host, privileged mode or the Docker socket. With a profile name, it also requires the exact list of services of that profile, and for `lab` an isolated network. Run it before starting AEGIS after a Compose change.
 - The integration job prints the last lines of failed steps and services, with the secrets of the run removed. Its raw logs are never uploaded.
 - `scripts/ci/tests/selftest.sh` tests the control scripts on synthetic data, with failing cases. Run it after changing them.

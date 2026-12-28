@@ -17,7 +17,7 @@ Existing SIEM tests are the regression baseline. AEGIS adds isolation, rebuild a
 Without `SIEM_TEST_DATABASE_URL`, 14 `siem-api` tests return early and Cargo still reports them as passed. `scripts/ci/check_postgres_tests.sh` runs each one alone and requires the server log to show one database created and dropped. Add any new database test to `scripts/ci/postgres_tests.txt`; the script fails if the list and the source differ.
 
 ## Integration suite
-`bash scripts/ci/integration.sh WORK_ROOT` starts the core profile in a disposable Compose project named `aegis-it-<time>-<random>`, tests it and removes it. `WORK_ROOT` must be outside the repository. It needs Docker, Python and about 4.5 GiB of free memory, and takes about seven minutes. The CI job `Integration (core, S-03, S-04)` runs it. The [mapping](../assessment/legacy-checks-mapping.md) lists what replaces each former Windows check.
+`bash scripts/ci/integration.sh WORK_ROOT` starts the core profile in a disposable Compose project named `aegis-it-<time>-<random>`, tests it and removes it. `WORK_ROOT` must be outside the repository. It needs Docker, Python and about 4.5 GiB of free memory, and takes about seven minutes once the images are cached. The CI job `Integration (core, S-03, S-04)` runs it. The [mapping](../assessment/legacy-checks-mapping.md) lists what replaces each former Windows check.
 
 Add `ai` as a second argument to also test `siem-ai`, without the language model. This part stays outside the required checks, because its image is about 1 GB.
 

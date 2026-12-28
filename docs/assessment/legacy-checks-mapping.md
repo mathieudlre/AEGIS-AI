@@ -11,7 +11,7 @@ Modules are in `tests/integration/`. Steps are in `scripts/ci/integration.sh`. U
 | `check_phase2` | `test_sources`, `test_engine_after`, Prometheus targets in `test_core` | None |
 | `check_phase3` | `test_sources` (Windows, cloud, web, IDS and LSASS cases) | OTRF downloads: replaced by the synthetic `lsass_dump.json`. nmap, and the ET Open signatures of Suricata: not deterministic, the suite writes one EVE alert in the log read by Vector |
 | `check_phase4` | `test_bruteforce`, `test_sources`, `test_engine_after` | hydra and nmap: not deterministic. Port scan lines are written to the firewall log read by Vector |
-| `check_phase5` | `test_notify`, `test_observability` | Drawing of the Vega map: needs a browser; its query is tested. Discord delivery: external service; its format has Rust tests |
+| `check_phase5` | `test_notify`, `test_observability` | Drawing of the Vega map: needs a browser; the same query, with its saved index and fields, is tested. Discord delivery: external service; its format has Rust tests |
 | `check_phase6` | `test_soar`, `test_lab`, step `audited` | See [response actions](#response-actions) |
 | `check_phase7` | `test_hardening`, `test_init`, steps `verified-tls` and `tampered` | cargo and Vector tests, and secrets in files: already separate CI jobs |
 | `check_ingestion` | `test_ingestion` | Size of the raw event: a measure, not a check |
