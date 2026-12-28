@@ -1,6 +1,6 @@
 # CI and dependency baseline report
 
-Issue: AEGIS-003. Status: in progress.
+Issue: AEGIS-003. Status: in progress. Commit IDs below predate the [history rewrite](../../PROVENANCE.md#history-rewrite).
 
 ## Initial results
 
@@ -80,6 +80,28 @@ Trivy does not see the crates inside the stripped Rust binaries. `cargo deny` co
 - **Gitleaks 8.30.1:** 10 commits and 2.9 MB of history, plus 2.9 MB of working tree. No finding beyond the two reviewed exceptions. The other 2 of 12 commits are merges without changes of their own.
 - **Rollback:** four commits were created and reverted in a disposable clone. The tree was identical to `0aa35dc`.
 - **Defect found:** on Windows, the first scan read 0 commits while Gitleaks returned 0. The volume check rejected it. The path was corrected and the case added to the self-test.
+
+## First CI run
+
+Run 52336742593 on 2026-12-28, GitHub-hosted `ubuntu-24.04`, public repository. **10 of 11 jobs passed.** The run was deleted with the previous GitHub repository; this table is its record.
+
+| Job | Duration | Evidence |
+|---|---:|---|
+| Rust | 159 s | 205 reported as passed, 14 of them skipped without a database |
+| `siem-api` on PostgreSQL | 106 s | 49 passed; 14 of 14 proven |
+| Dependencies | 28 s | `cargo deny` passes; 2 exceptions valid |
+| Python | 67 s | 46 passed; locks valid on both architectures; **`pip-audit` fails on CVE-2026-137940 only** |
+| Vector | 24 s | Self-test 77 of 77; 43 tests passed |
+| Prometheus | 14 s | 15 rules |
+| Compose | 18 s | Valid; backup failure reported |
+| Gitleaks | 8 s | 14 commits, 3.1 MB of history |
+| Rust images | 373 s | 4 images, 80 packages each, 0 blocking vulnerability |
+| `init` image | 73 s | 100 packages, 0 blocking vulnerability |
+| `siem-ai` image | 59 s | 116 packages, 0 blocking vulnerability |
+
+Rounded up per job, this is 22 minutes. A search of the logs found no OTRF event field.
+
+An earlier attempt did not start, because the private repository had used up its monthly quota. Standard runners are free for public repositories.
 
 ## Effect of removing the MIT declaration
 

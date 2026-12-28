@@ -69,7 +69,7 @@ Only the static demo and the WireGuard port are public. Port 80 is opened only i
 - Pass this test **before** the first deployment, then repeat it on a schedule.
 
 ## Deployment checklist
-1. Private repository and approved ADRs.
+1. Approved ADRs and no secret in the public repository.
 2. Native ARM64 results reviewed.
 3. Backup and rebuild test passed.
 4. Free-tier entitlement and region capacity checked in the Console.
