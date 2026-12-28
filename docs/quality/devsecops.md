@@ -1,6 +1,6 @@
 # DevSecOps design
 
-The imported SIEM workflow is the baseline. No workflow runs in AEGIS until AEGIS-002 and AEGIS-003.
+The imported SIEM workflow is the baseline. No workflow runs in AEGIS until AEGIS-003.
 
 ## Pull requests
 

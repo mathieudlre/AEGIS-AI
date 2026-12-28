@@ -1,10 +1,10 @@
 # AEGIS AI
 
-**Defensive cybersecurity platform | Design approved | No application code yet**
+**Defensive cybersecurity platform | SIEM foundation imported | Not validated in AEGIS yet**
 
 AEGIS AI's first product is **AEGIS Sentinel**, an AI-assisted SOC. It evolves the owner's existing Rust SIEM with tenant isolation, local-first AI investigation and a small, reproducible cloud deployment.
 
-This repository contains documentation only. The SIEM has not been imported, and nothing is deployed.
+The SIEM snapshot is imported unchanged (see [PROVENANCE.md](PROVENANCE.md)). Its tests have not been run in this repository yet, no CI is active, tenant isolation does not exist, and nothing is deployed.
 
 ## Start here
 - [Getting started](START-HERE.md)
@@ -28,6 +28,6 @@ Import → tenant isolation → local AI → Cloud Lite → publication → inte
 Future modules, not started: Hunter, Cloud, Forge, Nexus, Strike, Shield, Governance and Decoy.
 
 ## Repository and license
-Keep this repository private during development. The license is undecided, so no reuse rights are granted yet. Third-party components keep their own licenses.
+Keep this repository private during development. The license is undecided, so no reuse rights are granted yet. Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Claude Code is a development tool here. The product uses its own AI providers and budget.

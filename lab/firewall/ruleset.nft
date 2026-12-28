@@ -1,0 +1,45 @@
+#!/usr/sbin/nft -f
+# Règles du firewall de victim-linux (trafic entrant uniquement).
+# "log group 1" envoie le paquet à ulogd2 (NFLOG) ; le préfixe devient
+# rule.name / event.action dans le SIEM (collectors/vector/conf.d/network.yaml).
+#
+# SURTOUT PAS de "flush ruleset" : il effacerait aussi les règles que Docker
+# installe dans cet espace réseau (redirection du DNS interne 127.0.0.11),
+# et la victime ne pourrait plus résoudre "vector" (logs bloqués en file).
+# Idiome idempotent : créer la table si absente, la supprimer, la recréer.
+# Seule NOTRE table est touchée.
+table inet lab_fw
+delete table inet lab_fw
+
+table inet lab_fw {
+    # IP bloquées : vide au départ, alimenté par le SOAR (phase 6)
+    # timeout : chaque IP bloquée par le SOAR expire seule (durée du playbook)
+    set blocklist4 {
+        type ipv4_addr
+        flags interval, timeout
+    }
+    set blocklist6 {
+        type ipv6_addr
+        flags interval, timeout
+    }
+
+    chain input {
+        type filter hook input priority filter; policy accept;
+
+        iif "lo" accept
+
+        # 1. Sources bloquées : refusées et journalisées
+        ip saddr @blocklist4 log group 1 prefix "FW-BLOCK" drop
+        ip6 saddr @blocklist6 log group 1 prefix "FW-BLOCK" drop
+
+        # 2. Réponses aux connexions déjà établies (syslog vers Vector, DNS...)
+        ct state established,related accept
+
+        # 3. Services exposés : SSH, HTTP et l'API de lab-agent (7070 ; celle-ci
+        #    exige un jeton ET n'accepte que l'adresse de siem-soar)
+        tcp dport { 22, 80, 7070 } ct state new log group 1 prefix "FW-ACCEPT" accept
+
+        # 4. Tout le reste : journalisé et refusé (un scan de ports y laisse sa trace)
+        ct state new log group 1 prefix "FW-DROP" drop
+    }
+}

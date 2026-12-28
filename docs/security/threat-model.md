@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: AEGIS Sentinel in the Local and Cloud Lite profiles. The SIEM's own threat model remains the component-level reference after import. Other modules need a separate analysis.
+Scope: AEGIS Sentinel in the Local and Cloud Lite profiles. The [legacy SIEM threat model](../legacy/siem/docs/THREAT_MODEL.md) remains a historical component-level reference. Other modules need a separate analysis.
 
 ## Trust boundaries
 1. Internet to static demo and WireGuard port.

@@ -1,6 +1,6 @@
 # AEGIS development instructions
 
-AEGIS is a modular defensive security platform. Build Sentinel first. This repository starts in Phase 0 (design only). Do not implement until the owner approves the design review and a backlog issue.
+AEGIS is a modular defensive security platform. Build Sentinel first. Phase 0 is approved and the SIEM snapshot is imported. Do not implement until the owner approves a backlog issue.
 
 ## Read first
 - `docs/index.md` for the index and precedence.

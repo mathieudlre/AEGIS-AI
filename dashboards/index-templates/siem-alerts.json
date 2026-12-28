@@ -1,0 +1,110 @@
+{
+  "index_patterns": ["siem-alerts-*"],
+  "priority": 100,
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "2s"
+    },
+    "mappings": {
+      "dynamic_templates": [
+        {
+          "strings_as_keyword": {
+            "match_mapping_type": "string",
+            "mapping": { "type": "keyword", "ignore_above": 1024 }
+          }
+        }
+      ],
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "message":    { "type": "text" },
+        "tags":       { "type": "keyword" },
+        "event": {
+          "properties": {
+            "id":       { "type": "keyword" },
+            "kind":     { "type": "keyword" },
+            "module":   { "type": "keyword" },
+            "dataset":  { "type": "keyword" },
+            "severity": { "type": "long" },
+            "risk_score": { "type": "float" },
+            "created":  { "type": "date" }
+          }
+        },
+        "rule": {
+          "properties": {
+            "id":          { "type": "keyword" },
+            "name":        { "type": "keyword" },
+            "description": { "type": "text" },
+            "ruleset":     { "type": "keyword" },
+            "author":      { "type": "keyword" },
+            "reference":   { "type": "keyword" }
+          }
+        },
+        "threat": {
+          "properties": {
+            "framework": { "type": "keyword" },
+            "technique": {
+              "properties": {
+                "id": { "type": "keyword" }, "name": { "type": "keyword" }, "reference": { "type": "keyword" },
+                "subtechnique": { "properties": { "id": { "type": "keyword" }, "name": { "type": "keyword" }, "reference": { "type": "keyword" } } }
+              }
+            },
+            "tactic": { "properties": { "id": { "type": "keyword" }, "name": { "type": "keyword" }, "reference": { "type": "keyword" } } },
+            "enrichments": {
+              "properties": {
+                "indicator": { "properties": { "ip": { "type": "ip" }, "type": { "type": "keyword" }, "provider": { "type": "keyword" }, "confidence": { "type": "keyword" }, "description": { "type": "text" }, "reference": { "type": "keyword" } } },
+                "matched": { "properties": { "field": { "type": "keyword" }, "atomic": { "type": "keyword" } } }
+              }
+            }
+          }
+        },
+        "host":    { "properties": { "name": { "type": "keyword" }, "os": { "properties": { "type": { "type": "keyword" } } } } },
+        "user":    { "properties": { "name": { "type": "keyword" }, "id": { "type": "keyword" }, "target": { "properties": { "name": { "type": "keyword" } } } } },
+        "source":      { "properties": { "ip": { "type": "ip" }, "port": { "type": "long" } } },
+        "destination": { "properties": { "ip": { "type": "ip" }, "port": { "type": "long" } } },
+        "process": {
+          "properties": {
+            "pid":          { "type": "long" },
+            "name":         { "type": "keyword" },
+            "executable":   { "type": "keyword" },
+            "command_line": { "type": "wildcard" }
+          }
+        },
+        "siem": {
+          "properties": {
+            "workflow": {
+              "properties": {
+                "status":     { "type": "keyword" },
+                "verdict":    { "type": "keyword" },
+                "assignee":   { "type": "keyword" },
+                "version":    { "type": "long" },
+                "updated_at": { "type": "date" }
+              }
+            },
+            "level":              { "type": "keyword" },
+            "matched_selections": { "type": "keyword" },
+            "risk_factors":       { "type": "keyword" },
+            "correlation": {
+              "properties": {
+                "type":       { "type": "keyword" },
+                "group":      { "type": "object", "dynamic": true },
+                "value":      { "type": "long" },
+                "timespan":   { "type": "keyword" },
+                "first_seen": { "type": "date" },
+                "last_seen":  { "type": "date" },
+                "rules":      { "type": "keyword" }
+              }
+            },
+            "source_event_id":    { "type": "keyword" },
+            "source_event":       { "type": "object", "enabled": false }
+          }
+        }
+      }
+    }
+  },
+  "_meta": {
+    "description": "Alertes produites par le moteur Rust (ECS, event.kind: alert). siem.source_event est stocké mais pas indexé : l'événement d'origine est consultable sans exploser le nombre de champs.",
+    "managed_by": "siem-init"
+  }
+}

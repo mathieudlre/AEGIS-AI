@@ -1,6 +1,6 @@
 # System architecture — target
 
-This describes the target. The SIEM has not been imported, and tenant isolation does not exist yet. Decisions are in the [ADRs](../adr/index.md).
+This describes the target. The SIEM is imported unchanged, and tenant isolation does not exist yet. Decisions are in the [ADRs](../adr/index.md).
 
 ## Context (C4 level 1)
 ```mermaid
@@ -100,7 +100,7 @@ benchmarks/    Methods and dated results
 contracts/     API and event contracts
 docs/          Design, decisions and operations
 ```
-AEGIS-002 imports the SIEM with its original paths. Compose files move to `deploy/` in AEGIS-004. The starter folders `infrastructure/` and `labs/` merge into `deploy/` and `lab/` at that time.
+AEGIS-002 imported the SIEM with its original paths, except its documentation, now in `docs/legacy/siem/`. Compose files move to `deploy/` in AEGIS-004. The starter folders `infrastructure/` and `labs/` merge into `deploy/` and `lab/` at that time.
 
 ## Failure behavior
 

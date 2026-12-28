@@ -1,7 +1,7 @@
 # Getting started
 
 ## Current state
-The Phase 0 design is approved (2026-12-28). No application code exists in this repository yet. The [backlog](docs/planning/backlog.md) shows the current issue.
+The Phase 0 design is approved (2026-12-28). The SIEM snapshot is imported unchanged, but its tests have not been run here; that is AEGIS-003. The [backlog](docs/planning/backlog.md) shows the current issue.
 
 ## 1. Read
 1. [SIEM assessment](docs/assessment/siem-assessment.md)

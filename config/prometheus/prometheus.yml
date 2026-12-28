@@ -1,0 +1,38 @@
+# Prometheus : collecte des métriques de la pipeline (rétention : 7 jours, voir compose).
+# Requêtes utiles (http://localhost:9090) :
+#   rate(siem_events_received_total[1m])                 événements/s par module
+#   sum by (rule) (increase(siem_alerts_total[1h]))      alertes par règle sur 1 h
+#   histogram_quantile(0.95, rate(siem_event_lag_seconds_bucket[5m]))   latence p95
+#   rate(vector_component_sent_events_total[1m])         débit de Vector par composant
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+# Alertes d'exploitation (lot 2), lues et notifiées par siem-notify
+rule_files:
+  - /etc/prometheus/rules/*.rules.yml
+
+scrape_configs:
+  - job_name: siem-engine
+    static_configs:
+      - targets: ["siem-engine:9100"]
+
+  - job_name: siem-notify
+    static_configs:
+      - targets: ["siem-notify:9101"]
+
+  - job_name: siem-soar
+    static_configs:
+      - targets: ["siem-soar:9103"]
+
+  - job_name: siem-api
+    static_configs:
+      - targets: ["siem-api:9105"]
+
+  - job_name: vector
+    static_configs:
+      - targets: ["vector:9598"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

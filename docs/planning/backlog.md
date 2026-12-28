@@ -1,6 +1,6 @@
 # Issue backlog
 
-The owner approved this backlog on 2026-12-28 (D09). AEGIS-000 and AEGIS-001 are done. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
+The owner approved this backlog on 2026-12-28 (D09). AEGIS-000, AEGIS-001 and AEGIS-002 are done. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
 
 Rules for every issue:
 
@@ -60,19 +60,21 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Acceptance: The repository is confirmed private before any push. Secret scans of the tree and history are clean. Each permission rule is tested. The Haiku and Opus delegation setup is unchanged.
 
 ## AEGIS-002 — Import the SIEM snapshot
-- Status: TODO; milestone: M1; dependencies: AEGIS-001
+- Status: DONE; milestone: M1; dependencies: AEGIS-001
 - Scope: Import commit `e0d9088` as described in ADR-009, with provenance and third-party notices.
-- Acceptance: Imported files match the source tree, apart from listed exclusions. No secret or real telemetry. Notices are complete.
+- Acceptance: Imported files match the source tree, apart from listed exclusions. No secret. No real telemetry, except the approved OTRF laboratory extracts. Notices cover the committed content; remaining dependency licenses are tracked in AEGIS-003 and AEGIS-021.
+- Approved exception to the Definition of Done: application tests were not run and are deferred to AEGIS-003. See the [report](../assessment/siem-import-report.md).
 
 ## AEGIS-003 — Green CI and dependency baseline
 - Status: TODO; milestone: M1; dependencies: AEGIS-002
-- Scope: Run the imported CI in AEGIS. Lock Python dependencies with hashes, align the Vector version, resolve the Pillow advisory, apply the maintenance policy.
+- Scope: Run the imported CI in AEGIS. Lock Python dependencies with hashes, align the Vector version, resolve the Pillow advisory, apply the maintenance policy. Start from the archived workflow in `docs/legacy/siem/repository-config/`, without its `kubernetes` job. Decide on the MIT declaration in the Rust manifests. Inventory the licenses of direct and transitive Python packages. Submit the two inherited RUSTSEC exceptions to the owner.
 - Acceptance: All jobs pass. Pillow is fixed by an upgrade, or by a dated exception **approved separately by the owner**. CI and Compose use the same Vector version.
+- Acceptance, licensing: Ownership and license obligations are verified. The effect of removing the MIT declaration is evaluated, including `[licenses.private] ignore = true` in `deny.toml`, which relies on the existing `publish = false`. `cargo deny` is run before and after any change, and third-party license checks are not weakened. The declaration is removed only with explicit owner approval.
 
 ## AEGIS-004 — Linux integration suite and profiles
 - Status: TODO; milestone: M1; dependencies: AEGIS-003
-- Scope: Replace the `check_*.ps1` scripts with a Linux suite. Define Compose profiles for core, AI, observability and lab.
-- Acceptance: A synthetic brute-force scenario runs end to end in CI. Each old check is mapped to a new test or a written reason. The lab profile is isolated.
+- Scope: Replace the `check_*.ps1` scripts with a Linux suite. Define Compose profiles for core, AI, observability and lab. Move the Compose files and merge the starter folders as described in the [architecture](../architecture/system.md). Replace the OTRF downloads used by the old checks.
+- Acceptance: A synthetic brute-force scenario runs end to end in CI. Each old check is mapped to a new test or a written reason. The lab profile is isolated and no longer starts by default.
 
 ## AEGIS-005 — Stable event and alert identity
 - Status: TODO; milestone: M1; dependencies: AEGIS-004
@@ -129,7 +131,7 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 
 ## AEGIS-013 — AI evaluation
 - Status: TODO; milestone: M3; dependencies: AEGIS-012
-- Scope: Extend injection, grounding, abstention and quality tests with labeled synthetic cases.
+- Scope: Extend injection, grounding, abstention and quality tests with labeled synthetic cases. OTRF events are never used with an external provider.
 - Acceptance: Results are recorded with model, prompt and dataset versions. Failures are reported. No invented reference reaches the analyst.
 
 ## AEGIS-014 — Multi-architecture images
@@ -171,12 +173,12 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 ## AEGIS-020 — Static public demo
 - Status: TODO; milestone: M4; dependencies: AEGIS-013, AEGIS-019
 - Scope: Export synthetic incidents and precomputed investigations as described in ADR-011.
-- Acceptance: The public site has no API, login, secret or real data. Content is labeled synthetic and precomputed. A domain name is chosen.
+- Acceptance: The public site has no API, login, secret or real data. Content is labeled synthetic and precomputed. The [runtime attribution requirements](../../THIRD_PARTY_NOTICES.md#runtime-attribution-requirements) are met, including the MITRE designation and license. A domain name is chosen.
 
 ## AEGIS-021 — Publication review
 - Status: TODO; milestone: M5; dependencies: AEGIS-020
-- Scope: Choose the license. Review secrets, history, attribution, dependencies, naming and remaining French text. Review Git history for personal data, including commit author and committer email addresses.
-- Acceptance: The owner approves license and publication. Notices match shipped content. Code and documentation are in English. The owner decides how to handle personal data in Git history before the repository becomes public. Any history rewrite needs separate approval.
+- Scope: Choose the license. Review secrets, history, attribution, dependencies, naming and remaining French text. Complete the license inventory of container and base images, including PostgreSQL and lab packages, and verify the ET Open terms. Review Git history for personal data, including commit author and committer email addresses.
+- Acceptance: The owner approves license and publication. Notices match shipped content, and the [runtime attribution requirements](../../THIRD_PARTY_NOTICES.md#runtime-attribution-requirements) are met. Code and documentation are in English. The owner decides how to handle personal data in Git history before the repository becomes public. Any history rewrite needs separate approval.
 
 ## AEGIS-024 — Professional interface redesign
 - Status: TODO; milestone: M6; dependencies: AEGIS-020
