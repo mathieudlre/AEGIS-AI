@@ -4,7 +4,6 @@ description = "Outil en ligne de commande du SIEM de lab (rejeu de datasets ; ap
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
 publish.workspace = true
 
 [dependencies]

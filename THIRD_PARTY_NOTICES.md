@@ -117,4 +117,4 @@ To be implemented before any distribution or public demonstration, and checked i
 
 ## License of this project
 
-Undecided until AEGIS-021. The imported Rust manifests still declare `MIT`, see [PROVENANCE.md](PROVENANCE.md#licensing-status).
+Undecided until AEGIS-021. The Rust manifests no longer declare a license, see [PROVENANCE.md](PROVENANCE.md#licensing-status).

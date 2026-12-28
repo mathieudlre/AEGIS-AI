@@ -115,4 +115,6 @@ Measured on 2026-12-28 with `cargo deny check licenses` 0.22.2, on temporary cop
 | D | No | Yes | Pass |
 | E, `ISC` also removed from the allowlist | No | Yes | Fails: 5 third-party crates rejected |
 
-Removing the declaration therefore requires `private = { ignore = true }`. Case E shows that third-party licenses are still checked with that setting. The declaration stays until the owner decides.
+Removing the declaration therefore requires `private = { ignore = true }`. Case E shows that third-party licenses are still checked with that setting.
+
+The owner approved the removal on 2026-12-28. The repository now matches case D.
