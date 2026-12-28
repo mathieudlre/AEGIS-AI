@@ -1,31 +1,37 @@
-# REST API contract — design draft
+# API contract — design draft
 
-Base: `/api/v1`. JSON except exports. Mutating requests use authenticated context (OIDC for users, scoped ingestion credential for connectors). Use stable UUID server IDs and ISO 8601 UTC. Server-side tenant scope and permissions on every object and operation. Never accept tenant override via query/body.
+The SIEM's `siem-api/openapi.json` is the baseline. After import it becomes the executable contract, checked by the existing tests. This page lists the AEGIS changes; none is implemented.
 
-| Method and route | Permission | Result |
-|---|---|---|
-| GET /health/live | limited public, no details | liveness only |
-| GET /health/ready | internal | DB readiness, worker status internal |
-| GET /api/v1/me | authenticated | identity and permitted scope |
-| POST /api/v1/events/batch | connector:ingest | validated atomic batch summary |
-| GET /api/v1/events | event:read | cursor paginated, tenant filtered |
-| GET /api/v1/alerts | alert:read | paginated alerts with severity/status |
-| GET /api/v1/alerts/{id} | alert:read | evidence references |
-| GET /api/v1/incidents | incident:read | paginated list |
-| GET /api/v1/incidents/{id} | incident:read | evidence timeline, status, AI runs |
-| PATCH /api/v1/incidents/{id}/state | incident:write | authorized transition, version check |
-| POST /api/v1/incidents/{id}/investigations | investigation:run | 202, async job/run ID |
-| GET /api/v1/investigations/{id} | incident:read | state and validated result |
-| POST /api/v1/incidents/{id}/proposals | proposal:create | simulation proposal only |
-| POST /api/v1/proposals/{id}/decisions | proposal:approve | record approval or rejection (not execution) |
-| GET /api/v1/incidents/{id}/report | incident:read | report with citations |
-| GET /api/v1/audit | audit:read | redacted journal, cursor pagination |
+## Existing routes to preserve
+
+| Area | Routes |
+|---|---|
+| Identity | `/login`, `/logout`, `/api/whoami` |
+| Alerts | `/api/alerts`, `/api/alerts/{id}`, transition, assignment, priority and counts |
+| Incidents | `/api/incidents` and its detail, timeline, task, evidence and metrics routes |
+| Search | `/api/search` |
+| AI | alert, incident and search assistance; `/api/ai/analyses` |
+| Response | `/api/actions`, detail and decisions |
+| Operations | `/api/live`, `/api/assets`, `/api/reports/soc`, `/api/audit/verify` |
+
+Ingestion goes through Vector, not `siem-api`.
+
+## Required changes
+
+| Change | Issue |
+|---|---|
+| Every route takes its tenant from the authenticated session or token | AEGIS-009 |
+| A user with several memberships selects a tenant explicitly; the server checks membership on every request | AEGIS-009 |
+| Membership and connector administration | AEGIS-006, AEGIS-007 |
+| AI requests return `202` and a job ID; add job status and cancellation | AEGIS-012 |
+| Provider, model, usage and budget status, without secrets | AEGIS-011 |
+| Audit reading by period, and verification in batches | AEGIS-023 |
 
 ## Conventions
-- Batch cap initially 100 events and 256 KiB body; whole batch validated before committing, duplicates counted. Unique source-event keys cause safe deduplication; same key/different content is conflict, not overwritten.
-- Success includes request ID in header; list returns `items`, `next_cursor`. Cursor must be tenant/query-bound and opaque. Default page 50, cap 100. Filter whitelist and parameterized queries.
-- Errors: 400 invalid syntax, 401 missing/expired authentication, 403 forbidden operation, 404 absent or unauthorized object (avoid existence leak), 409 version or idempotency conflict, 422 schema/transition violation, 429 rate/queue exhausted, 503 temporary dependency unavailable.
-- Error shape: `{"error":{"code":"VALIDATION_ERROR","message":"Invalid input","request_id":"..."}}`; no sensitive raw payload, stack trace or tokens.
-- Idempotency key for investigation/proposal creation, scoped to tenant+actor+operation+body digest. A reused key with different digest returns 409. Protect cookie-auth mutations against CSRF.
-- Incident update includes expected row version; stale state returns 409. Proposal decision includes exact proposal digest and policy version; revalidate expiry and permission.
-- Canonical schema files and fixture validation become CI contract tests. Generate OpenAPI from working FastAPI later and check compatibility against this design. Do not claim an executable API yet.
+- **Tenant:** never accepted from a body, query or event. Selecting a membership is an authorization check, not trusted input.
+- **Errors:** `400` syntax, `401` authentication, `403` missing permission, `404` unknown or other tenant's object, `409` version or idempotency conflict, `422` invalid transition, `429` quota, `503` dependency unavailable.
+- **Messages:** English, with a stable error code. No stack trace, raw payload or secret.
+- **Concurrency:** state changes include the expected version.
+- **CSRF:** preserve the required custom header and strict cookies.
+- **Lists:** bounded page size and time range. Search fields come from an allowlist.
+- **Idempotency:** the key is scoped to tenant, actor and operation. The body digest is stored beside it. The same key with a different digest returns `409`.

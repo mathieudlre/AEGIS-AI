@@ -1,20 +1,30 @@
 # AEGIS AI Core
 
-Shared runtime capability, not a second application and not Claude Code itself.
+AI Core evolves the existing `siem-ai` Python service. It is an optional capability, separate from Claude Code. The decision is in [ADR-004](../adr/004.md).
 
-## Interfaces
-- `ModelProvider.generate(request) -> StructuredResult`: translates to configured vendor API, enforces timeout/token ceiling, records model identifier and request ID.
-- `EvidenceReader.read(tenant_context, incident_id, allowed_ids)`: typed, read-only, scoped; no arbitrary database or shell.
-- `KnowledgeSearch.search(tenant_context, query, max_results)`: returns approved snippets with source IDs/version.
-- `Policy.check(action, actor, scope, state)`: deterministic server-side authorization; no model-based approval.
-- `Workflow.run(incident_id, limits)`: queue-backed state machine, bounded retries, explicit failures, audit record.
+## Reused from the SIEM
+- Provider callable, with Ollama and OpenAI-compatible implementations.
+- Fixed prompts with escaped, delimited data.
+- Evidence packs built by `siem-api`; the model has no tools.
+- Schema, citation and entity checks.
+- Reversible pseudonymization and analysis records.
+- UEBA with PyOD ECOD, publishing signals that rules evaluate.
 
-## Release sequence
-1. Fake provider fixture and schema validation.
-2. Read-only evidence pack and deterministic baseline.
-3. One triage agent with cited conclusions.
-4. Independent evidence-checking step (validate IDs deterministically; optional reviewer model).
-5. Approved retrieval collection with provenance; no unreviewed web scraping.
-6. Compare multi-agent workflow against single agent; keep extra agents only when measured benefit exceeds latency/cost.
+## Interfaces to add
 
-See [runtime agent specification](../ai/runtime-agents.md) and [threat model](../security/threat-model.md).
+| Interface | Responsibility |
+|---|---|
+| Provider adapter | Model call, timeout, usage and health |
+| Router | Task to provider and model, from configuration |
+| Budget | Reservation before the call, reconciliation after |
+| Cache | Tenant-scoped reuse of verified results |
+| Queue | Durable jobs, retries, expiry |
+| Transfer policy | Authorization and field allowlist for external providers |
+
+## Sequence
+1. AEGIS-011: providers, routing, budget and privacy.
+2. AEGIS-012: queue, cache and degraded mode.
+3. AEGIS-013: evaluation.
+4. AEGIS-017: remote private inference.
+
+Multi-agent workflows are considered only if they beat the single workflow on the same evaluation. See the [runtime specification](../ai/runtime-agents.md).

@@ -1,25 +1,50 @@
 # Security policy and authorization
 
-## Roles
-| Role | Scope |
-|---|---|
-| tenant_admin | manage connectors and membership, audit read; no implicit approval unless explicitly assigned approver role |
-| analyst | read events/alerts, investigate, update assigned cases, propose simulation |
-| reviewer | read scoped cases; approve/reject simulation proposals; cannot change payload |
-| auditor | read-only cases and redacted audit |
-| demo | read-only synthetic demo tenant; no paid AI calls or write paths |
-| connector | ingest only for its configured tenant/source |
+These are target controls. Current gaps are listed in the [assessment](../assessment/siem-assessment.md#security-findings).
 
-Deny by default; no client-supplied role or tenancy. Admin management, reviewer decisions, export and connector rotation are separate permissions. Block self-approval in MVP (require second identity). Test permission checks server-side, including background jobs and cache. Admin adds membership via an audited workflow; never trust unverified OIDC claims. Validate issuer, audience, signature, expiration and nonce/state as appropriate; follow provider SDK.
+## Roles
+Roles belong to a tenant membership ([ADR-003](../adr/003.md)).
+
+| Role | Scope | SIEM origin |
+|---|---|---|
+| `viewer` | Read alerts, incidents and actions | `viewer` |
+| `analyst` | Triage, investigate, request AI analysis | `analyst` |
+| `reviewer` | Decide on proposed actions, when enabled | `responder` |
+| `tenant_admin` | Manage members and connectors; no approval right | Part of `admin` |
+| `auditor` | Read and verify audit | Part of `admin` |
+| `platform_admin` | Manage tenants and operations; no implicit access to tenant data | New |
+| Connector | Ingest for one tenant only | New |
+
+A user may hold several roles. Permissions are explicit and denied by default. Sensitive actions keep two distinct approvers. A person cannot approve an action they requested.
+
+## Tenant isolation
+Follow [ADR-008](../adr/008.md). A component without passing negative cross-tenant tests is not complete.
 
 ## Data handling
-Use synthetic logs by default. Redact secrets, tokens and personal data at ingress and before any provider request. Store minimal fields, never log credentials, mask error output. Credentials in environment injection or approved vault, local env ignored. No real data in Git, fixtures or public demos. Production data policy, provider terms and retention need explicit review.
+- Use synthetic data by default. Never put real logs in Git, CI, fixtures, prompts or demos.
+- Remove credentials and tokens at ingestion.
+- Keep accounts and addresses that detection needs. Restrict access and apply retention.
+- External transfer needs authorization, an allowlist, pseudonymization and HTTPS. This covers LLMs, threat intelligence and notifications.
+- Keep secrets out of logs, metric labels, errors and AI context.
+
+## Backups and keys
+- Encrypt backups before they leave the host.
+- Use asymmetric encryption: the VM holds only the public key.
+- Keep the private key in a password manager, with an independent offline recovery copy. Never store it on the OCI VM or in Git. Test recovery with both copies.
+- The VM's storage credential can add backups but should not be able to delete or overwrite them, where OCI permits it.
+- Keep each environment's CA private key off its hosts.
 
 ## AI safety
-Only typed read-only scoped tools; no arbitrary shell, network, SQL or action execution. Treat retrieved documents as evidence only. Model cannot modify roles, approve proposals or set tenant context. On invalid output or missing evidence, abstain; never infer definitive compromise from heuristic alert. Offline first; provider opt-in. User-controlled response actions remain simulations and record approvals only.
+External providers are off by default. The model has no tools or authority. See [runtime AI](../ai/runtime-agents.md).
+
+## Response safety
+SOAR stays in `dry-run` during the MVP. `lab-agent` exists only in the isolated local lab.
+
+## Authorized testing
+Security tests are limited to the owner's isolated lab, synthetic CI environments and explicitly authorized infrastructure. Any other target is prohibited.
 
 ## Deployment
-HTTPS, private DB, separate deployment identity, minimal SSH access, non-root containers where feasible, no Docker socket mount, resource caps, patching, encrypted backups and restore drills. Deployment or destructive operations need owner approval. Lock down CI, pin third-party actions to verified commit SHAs, no secrets in fork PRs.
+Private databases, minimal public ports, administration through the VPN, non-root containers where possible, resource limits, no Docker socket mount, pinned images and actions. Deployment and destructive operations need owner approval.
 
 ## Reporting
-See root SECURITY.md. Document scope, severity, affected version and reproduction with synthetic data. Do not publish sensitive evidence.
+See the root `SECURITY.md`.

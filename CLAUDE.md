@@ -10,8 +10,8 @@ AEGIS is a modular defensive security platform. Build Sentinel first. This repos
 - `docs/quality/definition-of-done.md` before claiming completion.
 
 ## Architectural constraints
-- API-first modular monolith; do not introduce new network services without a measured need and owner-approved ADR.
-- Proposed baseline: FastAPI/Python, Next.js/TypeScript, PostgreSQL, optional pgvector, Docker Compose. Separate workers may run from the same backend image.
+- Foundation: the existing Rust SIEM, imported as described in the ADRs. Keep its service boundaries; do not introduce new network services without a measured need and owner-approved ADR.
+- Proposed baseline: Rust for detection, API and SOAR; Python for AI workloads only; Vector, NATS JetStream, OpenSearch, PostgreSQL, ECS events, Docker Compose. Keep the existing web interface for the MVP. Preserve existing detection behavior and tests.
 - Runtime LLM calls must use a provider adapter; deterministic detection must work without the LLM.
 - Tenant context must come from verified server-side identity, never an untrusted request field. All tenant-owned reads, writes, jobs and cache keys must enforce tenant isolation.
 - Events, evidence, alerts, incidents and action proposals have stable IDs, UTC timestamps and schema versions.

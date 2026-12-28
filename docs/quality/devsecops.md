@@ -1,8 +1,26 @@
 # DevSecOps design
 
-## Pipeline stages
-PR: formatting/lint (Ruff/ESLint), typing, unit, PostgreSQL integration, JSON schema validation, dependency and secret scans (e.g. Trivy, Semgrep, Gitleaks where appropriate), build, E2E smoke. Main branch: produce tested immutable ARM64-compatible image, record digest, SBOM, migration status and release manifest. Production: manually approved environment; reviewed Terraform plan separately; deploy exact digest, health checks and rollback decision.
+The imported SIEM workflow is the baseline. No workflow runs in AEGIS until AEGIS-002 and AEGIS-003.
 
-Use version-pinned dependencies/lockfiles and pinned GitHub Actions commit SHAs verified against upstream; minimize CI token permissions. Do not pass deployment secrets to untrusted PRs; no auto merge by Claude. Branch protection and review required when supported by plan. All public demo data synthetic. Terraform validate/plan without apply; cost reviewed. Security tool findings triaged, not blindly suppressed.
+## Pull requests
 
-This starter deliberately includes no executable CI workflow until build commands and dependencies are approved in AEGIS-001.
+| Stage | Checks |
+|---|---|
+| Rust | Format, clippy, tests with PostgreSQL, `cargo-deny` |
+| Python | Tests, hash-locked install, `pip-audit` |
+| Detection | Sigma, correlation and statistical cases |
+| Configuration | Vector tests at the deployed version, Compose and promtool validation |
+| Security | gitleaks, Trivy |
+| Integration | End-to-end synthetic scenario on Linux |
+| Isolation | Two-tenant negative matrix, from M2 |
+
+## Release
+Build AMD64 and ARM64 images, scan both, and record digests, SBOM and migration version. Deploy exact digests after manual approval. Native ARM64 tests are required before a Cloud Lite release.
+
+## Rules
+- Pin actions by commit SHA and images by digest. Use minimal token permissions.
+- Never expose deployment secrets to pull requests from forks.
+- Terraform is limited to validation and plan in CI. No automatic apply.
+- No automatic merge by coding agents.
+- Security exceptions follow the [maintenance policy](../engineering/maintenance-policy.md).
+- All CI data is synthetic.

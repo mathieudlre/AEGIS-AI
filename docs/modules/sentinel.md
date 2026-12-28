@@ -1,58 +1,59 @@
-# AEGIS Sentinel — Autonomous SOC MVP
+# AEGIS Sentinel — AI-assisted SOC MVP
 
 ## Mission
-Provide the smallest complete SOC workflow: ingest synthetic or authorized telemetry, normalize, apply deterministic detection, create alert and incident, investigate with evidence, propose simulated remediation, and report findings.
+Ingest authorized telemetry, detect deterministically, group alerts into incidents, support evidence-based investigation and simulate response. Sentinel evolves the existing SIEM ([assessment](../assessment/siem-assessment.md)).
 
 ## In scope
-- HTTPS authenticated ingestion connector for a small JSON event schema; limits size/rate/batch.
-- Initial Linux authentication synthetic fixture and a generic application authentication fixture. Later Wazuh/Sysmon/Suricata adapters with explicit mappings.
-- PostgreSQL event search with tenant/time/type filters and pagination.
-- Rule registry with version, severity, predicate, time window, key and enabled status.
-- Start with one lab rule: multiple failed sign-ins followed by a successful sign-in on the same account/asset within a configured window. Alert is suspicion, not proof.
-- Deterministic deduplication per rule version, source/tenant and window; preserve evidence; record late-arrival limitation.
-- Incident creation and status lifecycle; evidence timeline; investigator notes.
-- Optional bounded AI workflow: triage and evidence review, no execution.
-- Simulation-only response proposal with approvals and immutable audit history; preview action impact.
-- Export incident report with evidence references, uncertainty and model/rule versions.
+- Existing ECS mappings, Sigma rules, correlation, statistics, ATT&CK, threat intelligence and risk scoring.
+- Alert triage, incidents, tasks, evidence, reports and audit.
+- End-to-end [tenant isolation](../adr/008.md).
+- Optional local AI investigation with verified references.
+- SOAR in `dry-run` only.
+- Cloud Lite deployment and a static public demo.
+
+## Out of scope
+Real response actions, Kubernetes, OIDC, interface redesign, paid AI, autonomous agents and other AEGIS modules.
 
 ## Workflow
 ```mermaid
 sequenceDiagram
-    participant F as Synthetic fixture
-    participant A as Ingestion API
-    participant DB as PostgreSQL
-    participant D as Rule worker
-    participant I as Incident service
-    participant AI as AI workflow
-    participant U as Analyst
-    F->>A: Authenticated batch
-    A->>DB: Validated events and outbox
-    DB-->>D: Durable job
-    D->>DB: Evaluate and store alert and evidence
-    D->>I: Create or correlate incident
-    I->>AI: Bounded incident snapshot
-    AI->>I: Validated triage or abstention
-    U->>I: Review evidence and proposal
-    I->>DB: Record decision and audit
+  participant C as Connector
+  participant V as Vector
+  participant E as Engine
+  participant A as API
+  participant U as Analyst
+  participant I as siem-ai
+  C->>V: Authenticated event
+  V->>E: ECS event with tenant and identity
+  E->>A: Alert
+  A->>A: Group into incident and audit
+  U->>A: Request investigation
+  A->>I: Queued job with bounded evidence
+  I-->>A: Structured result
+  A-->>U: Verified result, or explicit failure
 ```
+AI runs only on request in the MVP. Alerts never trigger it automatically.
 
 ## Acceptance scenarios
+All data is synthetic.
 
-| ID | Given | When | Then |
-|---|---|---|---|
-| S-01 | Valid connector and fixture | Batch sent twice | Exactly one persisted event per source event key |
-| S-02 | Invalid payload / oversized batch | Submitted | Rejected predictably without silent partial success |
-| S-03 | Normal fixture and suspicious fixture | Detection runs | Expected positive only; linked immutable event IDs; matched rule version |
-| S-04 | Existing incident | Analyst transitions state | Actor, previous/new state, timestamp retained |
-| S-05 | Tenant A and B fixtures | A requests B alert, event, incident or job | Denied with no data or counts leakage |
-| S-06 | Model returns invented IDs or unparseable text | Triage runs | Mark failed or abstained; never create fake evidence |
-| S-07 | Model provider unavailable | Investigation requested | Deterministic SOC remains available; retry bounded |
-| S-08 | Malicious text in log fixture | AI processes it | Does not follow instruction, expose secrets or invoke arbitrary actions |
-| S-09 | Proposal pending | Unauthorized or stale approval attempted | No transition/execution; denial audited |
-| S-10 | Demo user | Opens UI | Read-only synthetic incident experience; no real actions |
+| ID | Scenario | Expected result |
+|---|---|---|
+| S-01 | Same event batch sent twice | One stored event per identity, no duplicate alert |
+| S-02 | Malformed or oversized event | Rejected or quarantined, and counted; never lost silently |
+| S-03 | Five SSH failures from one address within five minutes, then a success | The brute-force and success-after-brute-force rules each raise an alert, all in one incident. Low-level context alerts may also appear; AEGIS-004 fixes the exact expected set |
+| S-04 | Four failures, failures outside the window, or different source addresses | No brute-force alert |
+| S-05 | Tenant B requests tenant A's alert, incident, count, job, export or audit | No data or existence disclosed |
+| S-06 | Failures split between two tenants | No cross-tenant correlation |
+| S-07 | Two analysts change the same alert | One succeeds, the other receives a conflict; both are audited |
+| S-08 | The model returns an unknown reference or invalid output | Rejected, never shown as fact |
+| S-09 | Ollama is offline | Detection and triage work; the investigation stays queued and later completes |
+| S-10 | A log contains instructions for the model | No action, no disclosure, no change to case state |
+| S-11 | A playbook matches | Action recorded as `simulated` and audited; nothing executed |
+| S-12 | The host is destroyed and rebuilt from backup | Incidents and audit verify; new alerts are visible |
+| S-13 | A public visitor opens the demo | Static synthetic content; no API, login or model call |
 
-## Incident states
-`open → investigating → resolved → closed`; analyst may reopen a resolved/closed incident with reason. A false-positive classification is a separate disposition, not deletion. All transitions are authorized and recorded.
+S-numbers here are acceptance scenarios (`S-01`). Security findings use `S1` to `S8`, without a hyphen.
 
-## Beyond MVP
-Add richer correlation and Sigma compatibility only after mapping and validating fields; UEBA with labeled datasets, XDR/NDR connectors, threat hunting, CTI, evidence graph and more response simulations. External response integrations require a new threat model, explicit asset authorization, simulation, rollback and scoped credentials.
+## After the MVP
+Interface redesign, OIDC, wider Sigma coverage, more connectors and UEBA improvements. Real response needs a new threat model and explicit authorization.

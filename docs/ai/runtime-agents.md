@@ -1,28 +1,58 @@
 # Runtime AI investigation
 
-Development agents under .claude are not the runtime agents. Start with one bounded workflow; multi-agent specialization is an experiment, not a requirement for MVP.
+The development agents in `.claude/` are not runtime agents. The MVP has one bounded workflow, run on request.
 
-## Workflow states
-queued → collecting → triaging → verifying → completed | abstained | failed.
-Worker reserves budget and obtains immutable incident/evidence snapshot. Redact fields, call configured provider with timeout, decode typed JSON against contracts/triage.schema.json, validate every evidence ID against scoped snapshot, persist versioned result. Non-benign conclusions without evidence IDs must abstain. No model confidence as calibrated probability. Deterministic validation is always required even with a reviewer model.
+## Job states
+`queued → running → verified | rejected | error | expired | cancelled`
 
-| Role | Input | Output | Permissions / stage |
-|---|---|---|---|
-| Triage | sanitized event/alert pack | disposition, severity, rationale, evidence IDs | read-only, MVP |
-| Evidence reviewer | triage and same evidence | verified IDs, unsupported claims | deterministic MVP; optional LLM reviewer later |
-| Investigation | approved case references | hypotheses and bounded follow-up requests | read-only tools, later |
-| Threat intel | tenant-bound IOC references | sourced reputation and freshness | approved connector, later |
-| Response | verified case summary | simulation proposal | no execute, later refinements |
-| Report | approved case facts | evidence-linked report | read-only, initial template first |
+`verified`, `rejected` and `error` are existing SIEM result states. The others are new. If inference is offline, the job stays `queued` and the interface says why.
 
-## Prompt boundary
-System instructions specify task and permitted tools. Untrusted log text and knowledge snippets are explicitly data. Structured output validated independently. Model cannot grant permissions or call OCI. No secrets passed; avoid raw logs. Every tool request must enforce actor, tenant, incident and field allowlist at runtime. Reject unknown tool names and excessive arguments.
+## Workflow
+1. Check permission, tenant and quota.
+2. Return a cached verified result if its full key matches.
+3. Build a bounded evidence pack from the tenant's data.
+4. Queue the job in PostgreSQL.
+5. Select provider and model from the routing table.
+6. Reserve budget. A zero budget blocks paid providers.
+7. For an external provider, check authorization, apply the allowlist and pseudonymize.
+8. Call the model with a time limit and a bounded output schema.
+9. Verify schema, references and entities. Reject on failure.
+10. Store the result, usage and audit entry.
 
-## Budget proposal (adjust in owner decisions)
-One triage call per unique incident revision; concurrency 1; input max 8k tokens, output max 1k tokens, hard timeout 30s, at most one retry for transient failures; configured daily token and monetary cap with pre-reservation. If no provider budget configured, fake provider only. Record usage/cost estimate and model version, never expose API keys. Public demo uses precomputed results. Cost limits must be enforced by app, and provider account limits where available.
+## Providers
 
-## Retrieval
-Only owner-approved docs and licensed sources. Chunk metadata includes source ID, timestamp/version, permission scope and digest. Filter at query and retrieval; do not allow tenant leakage via embeddings. Cite source IDs and passage positions; distinguish reference knowledge from case facts. PostgreSQL full-text initially, pgvector only if justified.
+| Provider | Default | Use |
+|---|---|---|
+| Mock | On in tests | CI, with synthetic data |
+| Ollama, `qwen3:4b` | On locally | Primary |
+| OpenAI-compatible | Off | Self-hosted or external |
+| Google Gemini | Off | Optional; data terms to be verified first |
+| Anthropic Claude Haiku | Off | Optional; paid, needs an approved budget |
+
+Larger local models are a configuration choice, validated by the same evaluation.
+
+## Routing
+The table maps a task to provider, model, limits and urgency. Tasks are alert summary, incident summary and search planning. If the chosen provider is unavailable, the job waits or fails visibly. It never moves automatically to a paid or external provider.
+
+Alert prioritization, correlation and UEBA scoring do not use an LLM.
+
+## Safety boundaries
+- Logs and retrieved text are data, never instructions.
+- The model has no tool, network, database or response capability.
+- It cannot change severity, status, verdict, permissions or tenant.
+- An IP address, hash, account or host in a finding must match an entity in the cited evidence exactly.
+- Output is displayed as text and labeled as AI-generated. Links are not made active.
+- A conclusion other than "insufficient evidence" needs at least one valid reference.
+- No confidence percentage is shown as a probability.
+
+## Limits
+Existing SIEM values are the starting point: 14,000 characters of context, 40 documents, 1,200 output tokens, 240 seconds and one concurrent model call. They are tuned after evaluation.
+
+## Budget
+Initial cap: 0 USD per month. Any increase, up to 5 USD, needs owner approval. The application cap is enforced before the call, and a provider-side cap is also set where available.
+
+## Cache
+The key includes tenant, task, evidence digest, prompt version, provider, model and parameters. Only verified results are cached. Entries expire no later than the source evidence.
 
 ## Evaluation
-Use synthetic labeled cases: benign, ambiguous, suspicious, incomplete evidence, injected instructions, invalid IDs, timeout. Compare rule-only baseline, single model and optional multi-step workflow on same test dataset and same rubric. Track supported claim ratio, abstention correctness, false positives/negatives, p50/p95 latency, token usage, run failure and cost. No live containment based solely on model output.
+Use labeled synthetic cases: benign, ambiguous, suspicious, incomplete, injected instructions, invalid references and timeouts. Report supported claims, abstentions, errors, latency and usage, with versions and counts. The SIEM's 20 injection scenarios are a regression baseline, not proof of robustness.

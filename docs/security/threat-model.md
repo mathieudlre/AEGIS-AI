@@ -1,25 +1,54 @@
-# Threat model — STRIDE / AI-specific risks
+# Threat model
 
-Scope: single-instance lab/demo, authenticated analysts, connector, worker, optional external LLM, PostgreSQL, OIDC, backup storage. Future modules require a separate delta analysis.
+Scope: AEGIS Sentinel in the Local and Cloud Lite profiles. The SIEM's own threat model remains the component-level reference after import. Other modules need a separate analysis.
 
-## Trust boundaries and assets
-Public browser → HTTPS proxy; connector → ingestion API; API/worker → private DB; worker → external provider; pipeline → OCI; administrator → deployment channel. Protect telemetry, investigation evidence, credentials, tenant membership, model inputs/outputs, audit history, availability and cloud budget.
+## Trust boundaries
+1. Internet to static demo and WireGuard port.
+2. Analyst through the VPN to `siem-api`.
+3. Connector to Vector.
+4. Services to NATS, OpenSearch and PostgreSQL.
+5. OCI VM to the owner's computer.
+6. `siem-ai` to an external provider, disabled by default.
+7. VM to backup storage.
+8. Isolated lab to everything else: no connection allowed with Cloud Lite.
+9. Repository, CI and coding agents to the source code.
 
-| ID / threat | Example | Mitigation | Verification |
-|---|---|---|---|
-| T01 Spoofing | Replayed/stolen connector token | TLS, scoped revocable credential, digest storage, rate limits; stable source IDs | revoked token and replay tests |
-| T02 Tampering | Altered incident or evidence | immutable evidence references, versioned updates, transaction constraints and actor journal | stale update/duplicate tests |
-| T03 Repudiation | Deny approving response | append-only application journal and approved digest; restricted log access | compare decision and audit records |
-| T04 Disclosure | BOLA or cross-tenant search | server-derived tenancy, tenant-aware FKs and repository queries, negative tests | cross-tenant event/alert/job/export matrix |
-| T05 DoS | Oversized batches, repeated investigations | body/rate limits, bounded jobs, concurrency cap, storage alarms | load and quota tests |
-| T06 Elevation | Analyst self-assigns reviewer/admin | server-side roles, OIDC claim validation, explicit membership | permission matrix and escalation tests |
-| T07 Prompt injection | Log text tells agent to disclose or execute | untrusted delimiters, typed outputs/tools, no shell, deterministic policy | adversarial synthetic fixture |
-| T08 Hallucination | Invented evidence or IOC | reference ID validation, uncertainty, independent review | unknown ID must fail |
-| T09 Data exfiltration | Sensitive logs sent to LLM | redaction + allowlist fields, opt-in, approved provider and retention | inspect fake-provider request |
-| T10 Confused deputy | Approve changed or expired action | bind digest, scope, actor and expiry; revalidate; simulation only | stale/modified approval tests |
-| T11 Supply chain | Compromised dependency/image | lockfiles, scan, pin digest, least privilege CI | review build provenance and scan |
-| T12 Cost abuse | Demo visitor triggers paid models | public read-only account, token caps, rate and budget limit | quota test; prove no external calls |
-| T13 Host compromise | Public DB/worker ports | private network, restricted SSH, hardened container and secrets | port inventory and configuration review |
-| T14 Backup leak/loss | Plaintext snapshot or restore failure | encrypted restricted backup, expiry and restore exercise | restore checklist and checksum |
+## Threats
 
-Residual risks: single host failure, loss of ephemeral traffic, model error even with references, dependencies with unknown issues and operator misconfiguration. Do not claim tamper-proof storage: a privileged database administrator could alter records unless an external append-only store is added and verified. Do not claim production readiness without independent review.
+| ID | Threat | Mitigation | Verification | Issue |
+|---|---|---|---|---|
+| T01 | Stolen or replayed connector credential | Scoped, revocable credential; TLS; rate limit; stable identity | Revocation and replay tests | 007 |
+| T02 | Forged tenant in event or request | Server-derived tenant, overwritten fields | Forged value tests | 007, 009 |
+| T03 | Cross-tenant access to objects, counts, cache or jobs | [ADR-008](../adr/008.md) in every layer | Two-tenant matrix | 006–009, 012 |
+| T04 | Service acts for the wrong tenant | Tenant in job and message, checked again before use | Mixed-tenant worker tests | 008, 012 |
+| T05 | Row-level security bypass | Forced policies, non-owner role | Query without application filter | 006 |
+| T06 | One tenant exhausts shared capacity | Quotas, bounded state, fair queueing | Noisy-neighbor load test | 008, 015 |
+| T07 | Alert silently lost through ID collision | [ADR-012](../adr/012.md), collision counter | NATS rebuild test | 005 |
+| T08 | Falsified event time evades correlation | Keep ingestion time; flag large skew | Late and future event tests | 007 |
+| T09 | Session theft, fixation or CSRF | `Secure` cookies, rotation, revocation, required header | Session tests | 010 |
+| T10 | Lockout used as denial of service | Trusted proxy handling, separate account and address limits | Shared-address test | 010 |
+| T11 | Stored XSS or export injection from log content | Text-only rendering, strict CSP, escaped exports | Hostile event fixtures | 009, 024 |
+| T12 | Audit altered or removed | Append-only roles, per-tenant chain, archived segments off the host | Tamper and purge tests | 023 |
+| T13 | Prompt injection through logs | No tools, delimited data, output verification | Injection suite | 013 |
+| T14 | Invented or misattributed AI evidence | Exact entity match, reference checks, visible sources | Near-match tests | 011 |
+| T15 | Data sent to an external provider | Off by default, authorization, allowlist, egress blocked | Network capture in test | 011 |
+| T16 | Unexpected AI cost | Zero cap, reservation before call, no paid fallback | Cap and concurrency tests | 011 |
+| T17 | VM compromise reaches the home network | One allowed port, no routing, mTLS | Port scan across the test tunnel | 017 |
+| T18 | Ollama exposed | Internal Docker network only | Port check from LAN and VPN | 017 |
+| T19 | Service forges identity after CA key theft | CA key off the host, reissue procedure | Host inspection, renewal test | 022 |
+| T20 | VM reclaimed or lost | Off-instance encrypted backup, scripted rebuild | Restore on an empty host | 016 |
+| T21 | Backup stolen, deleted or unreadable | Asymmetric encryption, restricted deletion, restore tests | Restore with the stored key | 016 |
+| T22 | SSRF to cloud metadata or internal services | Allowlisted outbound URLs, metadata access blocked for containers | Metadata request test | 011, 019 |
+| T23 | Vulnerable or malicious dependency or image | Locked versions with hashes, scans, SBOM, dated exceptions | CI gates | 003, 014 |
+| T24 | Secret or attribution leak at publication | History scan and license review | Publication checklist | 002, 021 |
+| T25 | Repository text manipulates a coding agent | Permission rules, human review, no secrets in reach | Permission tests | 001 |
+| T26 | Simulated response becomes real | Global `dry-run` ceiling, no agent deployed | Mode and inventory tests | 009, 019 |
+
+## Residual risks
+- One VM is a single failure domain, with no availability commitment.
+- A database or host administrator can bypass application controls. Off-host audit segments make tampering detectable up to the last archive, not impossible.
+- AI output can be wrong even with valid references.
+- Pseudonymization of free text is incomplete, so allowlisting is the main control.
+- Oracle may change its free offer or reclaim the VM.
+
+This is a design analysis, not an independent security review.

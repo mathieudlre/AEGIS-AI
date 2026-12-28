@@ -1,30 +1,53 @@
 # Testing and benchmark plan
 
+Existing SIEM tests are the regression baseline. AEGIS adds isolation, rebuild and native ARM64 tests.
+
 | Layer | Tests |
 |---|---|
-| Unit | normalizer schema, deterministic rule, fingerprint, routing, state transitions, policy checks, structured output validation |
-| Integration | real test PostgreSQL; migrations, outbox atomicity, duplicate/retry, concurrent worker, cross-tenant object/query/job/export |
-| API contract | schemas, auth failures, cursor limits, idempotency conflict, input cap/error shape |
-| End-to-end | synthetic fixture → alert → incident → fake triage → approval record → report; visitor read-only |
-| Security | access matrix, CSRF, token revocation, injection-like log, invalid evidence ID, secret redaction, dependency checks |
-| Resilience | provider outage, DB unavailable, worker crash/lease recovery, storage guard, restore on isolated DB |
-| AI evaluation | labeled benign/suspicious/ambiguous, unknown IDs, insufficient evidence, prompt injection, timeout, token cap |
+| Unit | Rules, correlation, risk, identity, transitions, permissions, AI verification |
+| Detection | Matching and non-matching case for every rule |
+| Integration | PostgreSQL, NATS, OpenSearch and Vector on Linux; duplicates, retries and restarts |
+| API | OpenAPI consistency, authentication, conflicts, limits |
+| End-to-end | [Sentinel scenarios](../modules/sentinel.md#acceptance-scenarios) |
+| Security | Permission matrix, CSRF, sessions, hostile log content, secret scan |
+| Resilience | Ollama offline, database outage, NATS rebuild, full restore |
+| AI | Injection, false references, near-match entities, timeouts, caps |
 
-## Benchmark method
-Freeze dataset seed, version and timestamp window; use labeled positives/negatives and separate tuning from evaluation cases. Record hardware shape, container limits, software versions, rules, model and prompt versions, request concurrency and time window. Repeat trials and report p50/p95 and failures; no invented performance results.
+## Cross-tenant matrix
+Two tenants contain the same usernames, addresses and events. Each row needs a test that fails if isolation is removed.
 
-| Metric | Measurement |
-|---|---|
-| Ingestion throughput | accepted unique events / elapsed seconds under fixed concurrency |
-| Detection latency | persisted alert timestamp minus last required event received timestamp |
-| Precision/recall | TP/(TP+FP), TP/(TP+FN); include counts and undefined denominators |
-| AI supported claims | evidence-supported reviewed claims / all claims; include rubric |
-| Abstention | appropriate abstentions on insufficient cases / insufficient cases |
-| MTTD / MTTR | detection from known simulated start; resolution from opened incident; report definitions and exclusions |
-| AI latency/cost | run duration, input/output tokens, estimated provider-specific price |
-| Resource | peak resident memory, CPU, DB size, queue backlog |
-| Restore | actual backup timestamp loss and restoration duration |
+| Component | Negative test | Issue |
+|---|---|---|
+| PostgreSQL | Query without an application filter returns no foreign row | 006 |
+| Vector and connectors | A forged tenant is overwritten | 007 |
+| NATS | Publishing to a foreign subject is refused; identical events are both kept | 007 |
+| OpenSearch | A foreign index or document ID is not reachable | 007, 009 |
+| Correlation, risk, statistics | Activity split between tenants does not combine | 008 |
+| Persisted engine state | Restore keeps tenants separate | 008 |
+| API and reports | Foreign object, count and export disclose nothing | 009 |
+| Audit | A foreign entry cannot be read; chains verify independently | 009, 023 |
+| SOAR and notifications | No foreign action, recipient or content | 009 |
+| `siemctl` | A scoped token cannot act on another tenant | 009 |
+| UEBA | Baselines and signals do not mix | 009 |
+| Sessions | Losing a membership removes access immediately | 010 |
+| AI provider and usage | Evidence pack and budget contain one tenant only | 011 |
+| AI queue and cache | Identical evidence does not produce a cross-tenant hit | 012 |
+| Retention | Purging one tenant leaves the other unchanged | 023 |
+| Backup restore | Isolation tests pass after restore | 016 |
 
-Initial experimental local goals: 10 events/second sustained with no lost accepted events, detector p95 under 5s on fixture, fake-provider workflow p95 under 3s, optional provider under configured timeout. Set meaningful targets after baseline. Do not claim 99.9% availability on a single VM or a specific detection coverage without tests.
+## Benchmarks
+Record hardware, architecture, limits, versions, dataset, rate, duration and number of runs. Report p50, p95, failures and lost events. Repeat runs and show variation.
 
-Maintain benchmark report in `docs/quality/results/` after implementation; include raw sanitized measurements, failures and limitations.
+Label every figure as **measured** or **estimate**. Never present x86 results as ARM64 results, or emulated ARM64 as native.
+
+| Metric | Existing x86 result | Cloud Lite |
+|---|---|---|
+| Ingestion without loss | 400 events/s, single run | To be measured |
+| Detection latency, p95 | 0.173 s | To be measured |
+| Peak OpenSearch memory | 2,793 MiB | To be measured |
+| Memory and CPU under concurrent load | Not measured | To be measured on native ARM64 |
+| RPO and RTO | Not measured | Targets: 24 h and 4 h |
+
+Initial Cloud Lite goal, to be revised after measurement: 50 events/s sustained with concurrent search and backup, no loss, and p95 detection under 5 s.
+
+The concurrent scenario is defined in [OCI deployment](../cloud/oci.md#native-arm64-validation). Dated results go in `benchmarks/results/`, with raw data and limitations.

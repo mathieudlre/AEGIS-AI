@@ -1,34 +1,33 @@
-# AEGIS AI — Engineering Starter Kit
+# AEGIS AI
 
-**Unified AI Cyber Defense Platform | Phase 0 | Status: design only**
+**Defensive cybersecurity platform | Design approved | No application code yet**
 
-AEGIS is an extensible defensive cybersecurity platform. Its first deliverable, **AEGIS Sentinel**, is an AI-assisted SOC that turns trusted ingestion of security telemetry into evidence-backed incidents, analyst investigations and controlled response proposals.
+AEGIS AI's first product is **AEGIS Sentinel**, an AI-assisted SOC. It evolves the owner's existing Rust SIEM with tenant isolation, local-first AI investigation and a small, reproducible cloud deployment.
 
-## Démarrage (FR)
+This repository contains documentation only. The SIEM has not been imported, and nothing is deployed.
 
-1. Crée un dépôt GitHub privé vide, puis clone-le. Si ton dépôt existe déjà, sauvegarde tes fichiers avant extraction et résous les conflits manuellement.
-2. Extrais le ZIP **dans la racine du dépôt** : `CLAUDE.md` et le dossier caché `.claude/` doivent être au niveau de `.git/`.
-3. Ouvre le dépôt dans VS Code ou ton terminal. Sur Windows, WSL2 est recommandé.
-4. Lis [START-HERE.md](START-HERE.md), puis [docs/index.md](docs/index.md).
-5. Depuis la racine, lance Claude Code en mode Plan : `claude --permission-mode plan`.
-6. Colle le texte de [prompts/00-design-review.md](prompts/00-design-review.md). Corrige et approuve les décisions proposées avant d'autoriser l'implémentation.
-7. Utilise [docs/planning/backlog.md](docs/planning/backlog.md) pour développer une issue à la fois.
+## Start here
+- [Getting started](START-HERE.md)
+- [Documentation map](docs/index.md)
+- [SIEM assessment](docs/assessment/siem-assessment.md)
+- [Architecture](docs/architecture/system.md)
+- [Architecture decisions](docs/adr/index.md), accepted on 2026-12-28
+- [Owner decisions](docs/planning/owner-decisions.md)
+- [Backlog](docs/planning/backlog.md)
 
-Ne déploie rien sur OCI et ne configure aucune clé API avant la validation des décisions de phase 0. Le kit ne contient ni application fonctionnelle, ni infrastructure provisionnable, ni identifiants.
+## Principles
+- Detection works without AI.
+- No paid service is required. External AI providers are off by default.
+- Every component enforces tenant isolation (planned; not present in the current SIEM).
+- Response actions are simulated during the MVP.
+- Measured results are kept separate from estimates.
 
-## Architecture and roadmap
+## Roadmap
+Import → tenant isolation → local AI → Cloud Lite → publication → interface redesign and OIDC. See the [milestones](docs/planning/roadmap.md).
 
-- [Vision and product requirements](docs/product/vision-and-requirements.md)
-- [Sentinel MVP](docs/modules/sentinel.md)
-- [Architecture and data flows](docs/architecture/system.md)
-- [Security and AI controls](docs/security/threat-model.md)
-- [OCI deployment plan](docs/cloud/oci.md)
-- [Backlog and release gates](docs/planning/backlog.md)
+Future modules, not started: Hunter, Cloud, Forge, Nexus, Strike, Shield, Governance and Decoy.
 
-Future modules: Hunter (CTI), Cloud (CSPM), Forge (DevSecOps), Nexus (Purple Team), Strike (authorized assessments), Shield (AI security), Governance (GRC), Decoy (isolated honeypots).
+## Repository and license
+Keep this repository private during development. The license is undecided, so no reuse rights are granted yet. Third-party components keep their own licenses.
 
-## Project status
-
-This is a proposal, not a finished product. All benchmarks and deployment capacity are targets pending measurement. All ADRs are proposed until the owner records approval. Claude Code is a development assistant; the application will use a separate runtime LLM adapter, with separate authentication and budget.
-
-Project owner: Mathieu (approve name and repository identity before publication).
+Claude Code is a development tool here. The product uses its own AI providers and budget.
