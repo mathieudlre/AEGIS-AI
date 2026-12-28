@@ -1,10 +1,10 @@
 # AEGIS AI
 
-**Defensive cybersecurity platform | SIEM foundation imported | Not validated in AEGIS yet**
+**Defensive cybersecurity platform | SIEM foundation imported | Validation in progress**
 
 AEGIS AI's first product is **AEGIS Sentinel**, an AI-assisted SOC. It evolves the owner's existing Rust SIEM with tenant isolation, local-first AI investigation and a small, reproducible cloud deployment.
 
-The SIEM snapshot is imported unchanged (see [PROVENANCE.md](PROVENANCE.md)). Its tests have not been run in this repository yet, no CI is active, tenant isolation does not exist, and nothing is deployed.
+The SIEM snapshot is imported and its later changes are listed in [PROVENANCE.md](PROVENANCE.md). CI runs its tests on pull requests, and an [integration suite](docs/quality/testing.md#integration-suite) tests the running stack. Tenant isolation does not exist, and nothing is deployed.
 
 ## Start here
 - [Getting started](START-HERE.md)

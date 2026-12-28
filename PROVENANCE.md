@@ -88,11 +88,13 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-003 | `engine/deny.toml` | `private = { ignore = true }` added; comment updated |
 | AEGIS-004 | `docker-compose.yml`, `.env.example` | Project `aegis`; no fixed container or network name; images `aegis/*`; configurable host ports, default usual port + 10000 |
 | AEGIS-004 | `engine/Dockerfile`, `lab/victim-linux/Dockerfile` | BuildKit caches named `aegis-*`, no longer shared with SIEM builds |
-| AEGIS-004 | `engine/crates/siemctl/src/main.rs`, `engine/crates/siem-api/static/index.html`, `config/`, `dashboards/`, `scripts/add_os_user.ps1`, `scripts/lib/SiemUsers.ps1`, `scripts/pull_model.ps1` | Default ports, links, comments and volume name follow the new names |
+| AEGIS-004 | `engine/crates/siemctl/src/main.rs`, `engine/crates/siem-api/static/index.html`, `config/`, `dashboards/`, `scripts/add_os_user.ps1`, `scripts/pull_model.ps1` | Default ports, links, comments and volume name follow the new names |
 | AEGIS-004 | `docker-compose.yml`, `docker-compose.ai-remote.yml` | Moved to `deploy/`; relative paths start with `../`. `COMPOSE_FILE` in `.env.example`, `.github/workflows/ci.yml`, `scripts/pull_model.ps1`, `scripts/test_vector.ps1` and comments follow |
 | AEGIS-004 | `deploy/docker-compose.yml`, `.env.example` | Profiles `lab` and `observability` added; `SMTP_URL` and `AI_URL` empty by default |
 | AEGIS-004 | `deploy/docker-compose.yml` | `siem-api`, `siem-notify`, `siem-soar`, `siem-ai` and `pg-backup` run under an init process, and `pg-backup` stops on SIGTERM. Before, all five were killed after the stop delay |
 | AEGIS-004 | `scripts/check_{phase0,phase1,phase2,phase4,phase5,phase6,phase7,ingestion,engine,phase3,api,incidents,assets,search,backup,observability,ai,assistant}.ps1` | Deleted, replaced by the integration suite ([mapping](docs/assessment/legacy-checks-mapping.md)) |
+| AEGIS-004 | `scripts/lib/SiemUsers.ps1` | Deleted: only the former checks used it |
+| AEGIS-004 | `benchmarks/results/2026-12-20-f1f3e8f/REPORT.md` | Link to the protocol follows its move to `docs/legacy/` |
 | AEGIS-004 | `scripts/fetch_datasets.ps1` | Deleted with its download of OTRF datasets; `tests/samples/windows/lsass_dump.json` is synthetic |
 | AEGIS-004 | `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 

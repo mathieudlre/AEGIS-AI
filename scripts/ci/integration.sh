@@ -62,7 +62,11 @@ on_exit() {
   trap '' INT TERM
   set +e
   if [ "$rc" -ne 0 ]; then
-    { compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
+    { local name code
+      while IFS=$'\t' read -r name code; do
+        [ "$code" = 0 ] || { echo "== step $name: $code"; tail -80 "$W/logs/$name.log"; }
+      done < "$W/results.tsv"
+      compose ps -a --format 'table {{.Service}}\t{{.State}}\t{{.Health}}\t{{.ExitCode}}'
       compose logs --no-color --tail 40; } 2>&1 | redact > "$W/logs/diagnostics.log"
     echo "diagnostics (secrets removed): $W/logs/diagnostics.log"
     [ -z "${CI:-}" ] || cat "$W/logs/diagnostics.log"

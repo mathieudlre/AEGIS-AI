@@ -1,6 +1,6 @@
 # DevSecOps design
 
-The workflow is `.github/workflows/ci.yml`, derived from the archived SIEM workflow. It runs only on pull requests to `main`. Other triggers will be proposed after the first run is measured. The end-to-end and isolation stages below are not implemented yet.
+The workflow is `.github/workflows/ci.yml`, derived from the archived SIEM workflow. It runs only on pull requests to `main`. Other triggers will be proposed after the first run is measured. The isolation stage below is not implemented yet.
 
 ## Pull requests
 
@@ -11,7 +11,7 @@ The workflow is `.github/workflows/ci.yml`, derived from the archived SIEM workf
 | Detection | Sigma, correlation and statistical cases |
 | Configuration | Vector tests at the deployed version, Compose and promtool validation |
 | Security | gitleaks, Trivy |
-| Integration | End-to-end synthetic scenario on Linux |
+| Integration | Core, scenarios S-03 and S-04, former Windows checks and part of the lab, in a disposable project |
 | Isolation | Two-tenant negative matrix, from M2 |
 
 ## Release
@@ -27,4 +27,5 @@ Build AMD64 and ARM64 images, scan both, and record digests, SBOM and migration 
 - Suites that read these extracts run through `scripts/ci/run_filtered.sh`. It prints test names, results and counts, keeps the exit code, and deletes the raw output. Never upload raw output as an artifact.
 - A check that processed nothing fails.
 - `scripts/ci/check_compose.py` reads the rendered Compose configuration and refuses any name, volume, image or host port that could touch the original SIEM stack. With a profile name, it also requires the exact list of services of that profile, and for `lab` an isolated network. Run it before starting AEGIS after a Compose change.
+- The integration job prints the last lines of failed steps and services, with the secrets of the run removed. Its raw logs are never uploaded.
 - `scripts/ci/tests/selftest.sh` tests the control scripts on synthetic data, with failing cases. Run it after changing them.
