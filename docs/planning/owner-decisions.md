@@ -1,0 +1,48 @@
+# Owner decisions
+
+Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The owner approved the 12 ADRs and the 26-issue backlog the same day (D09).
+
+| ID | Status | Decision |
+|---|---|---|
+| D01 | Decided | Project: **AEGIS AI**. Product: **AEGIS Sentinel**. Naming and trademark check before publication |
+| D02 | Decided | Reuse the existing SIEM as the foundation; keep Rust, Vector, NATS, OpenSearch, PostgreSQL and ECS; Python for AI |
+| D03 | Decided | Keep Argon2id authentication; database-backed identities and memberships; OIDC in a future release |
+| D04 | Partly decided | OCI Always Free, ARM64, 2 OCPU, 12 GB, home region, zero mandatory monthly cost. **Domain name undecided** |
+| D05 | Decided | Local-first AI; initial budget 0 USD; external providers disabled; at most 5 USD per month later, with explicit approval |
+| D06 | Decided | Keep compatible versions; use supported, security-patched releases; follow the [maintenance policy](../engineering/maintenance-policy.md) |
+| D07 | Decided | See the retention table below |
+| D08 | Partly decided | Private repository during development; SIEM unchanged; single snapshot import. **Final license undecided** until publication review |
+| D09 | Decided | The 12 ADRs and the 26-issue backlog are approved. Each issue still needs its own approval |
+| D10 | Decided | Owner's isolated lab, synthetic CI environments and explicitly authorized infrastructure only |
+
+## D07: retention and recovery
+
+| Data | Decision |
+|---|---|
+| Events | 14 days |
+| Alerts | 90 days |
+| Incidents | 90 days after closure |
+| AI investigations linked to an incident | 90 days after closure |
+| AI analyses without an incident | 90 days after creation |
+| Evidence linked to an open incident | Preserved, even past the event or alert period |
+| Audit | 180 days, subject to storage validation. Signed segment summaries are preserved after verified archival and authorized deletion |
+| Recovery point objective | 24 hours (target, not yet measured) |
+| Recovery time objective | 4 hours (target, not yet measured) |
+| Backups | Encrypted and off-instance; decryption keys outside the OCI VM and the Git repository; restore test mandatory before deployment |
+
+## Additional constraints
+
+- The Pillow security exception needs separate approval during AEGIS-003.
+- ARM64 benchmarks must run on native hardware. Free native CI runners come first, when technically sufficient. A temporary OCI VM needs its own approval.
+- Backup decryption keys are kept in a password manager, with an independent offline recovery copy.
+- SOAR stays in simulation mode during the MVP.
+- The Claude Code delegation setup is preserved: Haiku for exploration, Opus for architectural reasoning.
+- Import, commit, push, deployment and spending each need explicit approval.
+
+## Open questions
+
+| Question | Proposed default | Needed before |
+|---|---|---|
+| Pillow exception, if no fixed release exists | Dated exception limited to this advisory | AEGIS-003 |
+| Domain name | None | AEGIS-020 |
+| Final license | None | AEGIS-021 |
