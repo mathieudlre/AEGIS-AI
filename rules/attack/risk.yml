@@ -1,0 +1,47 @@
+# Modèle de score de risque des alertes (0-100, ECS event.risk_score).
+# Score = base selon le niveau de la règle + bonus, plafonné à 100.
+# Chaque bonus appliqué est expliqué dans siem.risk_factors de l'alerte.
+levels:
+  informational: 10
+  low: 25
+  medium: 50
+  high: 75
+  critical: 90
+
+bonus:
+  # Une IP de l'alerte est connue comme malveillante (threat intel)
+  threat_intel: 15
+  # Alerte de corrélation : plusieurs événements concordants, preuve plus solide
+  correlation: 10
+  # L'alerte touche un actif critique (liste ci-dessous)
+  critical_asset: 10
+
+# Actifs critiques du lab : comparaison insensible à la casse
+critical_assets:
+  hosts:
+    - DC01.lab.local
+    - victim-linux
+  users:
+    - administrator
+    - root
+    - admin
+
+# Risque cumulé par entité (Risk-Based Alerting, lot 8). Le score de chaque
+# alerte s'ajoute au risque de ses entités ; le risque décroît de moitié toutes
+# les half_life_minutes. Au-delà de threshold : alerte RBA (niveau high) qui liste
+# les alertes contributrices, puis silence pendant silence_minutes.
+# Exemple : trois alertes low (25) de règles différentes et une medium (50) sur le même hôte en moins
+# d'une heure (25 + 25 + 25 + 50 = 125) dépassent le seuil de 120.
+rba:
+  enabled: true
+  threshold: 120
+  half_life_minutes: 120
+  silence_minutes: 60
+  # au moins 2 règles différentes : un même signal répété ne suffit pas. Depuis le
+  # lot 10, les échecs SSH isolés n'alertent plus : un bruteforce qui échoue donne
+  # une seule alerte (60 points) ; un bruteforce RÉUSSI en donne deux (60 + 95).
+  min_distinct_rules: 2
+  entities:
+    - host.name
+    - user.name
+    - source.ip

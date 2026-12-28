@@ -1,0 +1,268 @@
+# Intégration continue (ADR-0010) : chaque contrôle tourne aussi en local,
+# voir docs/TESTING.md. Actions tierces épinglées par SHA de commit ; outils
+# lancés depuis leurs images officielles, en version fixe.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"   # chaque lundi : nouveaux avis de sécurité et CVE
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VECTOR_IMAGE: timberio/vector:0.63.0-debian@sha256:66a72f7c2ba5e0a8a188cf8d5ea50eb7f9802b24150190fed33e577eb60bba54
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  PROMETHEUS_IMAGE: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+  KUBECTL_IMAGE: registry.k8s.io/kubectl:v1.38.0@sha256:7e9c684fa950b451d3e0a1a70f58ed5896873280819abdf83987bddbac65e9c5
+  KUBECONFORM_IMAGE: ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup (présent sur le runner) installe la toolchain de rust-toolchain.toml
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: engine
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Inclut la règle « chaque règle Sigma a un cas positif ET un cas négatif »
+      - run: cargo test --locked --workspace
+
+  # Tests du plan de contrôle sur un VRAI PostgreSQL (bases éphémères créées et
+  # supprimées par chaque test) : transitions, concurrence, journal en ajout seul.
+  # Sans base, ces tests sont sautés dans le job « rust ».
+  api-db:
+    name: siem-api sur PostgreSQL (intégration)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: engine
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: ci-test-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      SIEM_TEST_DATABASE_URL: postgres://postgres:ci-test-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: engine
+      - run: cargo test --locked -p siem-api
+
+  dependencies:
+    name: Dépendances (avis, licences, sources, SBOM)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: engine/Cargo.toml
+          command: check
+      # SBOM des dépendances déclarées (lot 13a) : les binaires Rust n'embarquent pas
+      # leur liste de crates, l'inventaire vient donc de Cargo.lock et de requirements.
+      - name: SBOM des dépendances (CycloneDX)
+        run: |
+          mkdir -p sbom
+          for src in engine ai; do
+            docker run --rm -v "$PWD/$src:/src:ro" -v "$PWD/sbom:/out" "$TRIVY_IMAGE" \
+              fs --format cyclonedx --output "/out/$src-dependencies.cdx.json" /src
+            test -s "sbom/$src-dependencies.cdx.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-dependencies
+          path: sbom/
+          if-no-files-found: error
+
+  # siem-ai (lot 11) : tests pytest dans l'étape « test » de l'image (mêmes
+  # dépendances épinglées que l'image finale), puis avis de sécurité PyPI.
+  ai:
+    name: UEBA Python (pytest, pip-audit)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests (docker build --target test)
+        run: docker build --target test ai/
+      - name: pip-audit
+        run: |
+          docker run --rm -v "$PWD/ai:/ai:ro" python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 \
+            sh -c 'pip install -q --root-user-action=ignore pip-audit==2.10.1 && pip-audit --progress-spinner off -r /ai/requirements.txt -r /ai/requirements-dev.txt'
+
+  vector:
+    name: Normalisation Vector (tests et validation)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Secrets factices
+        run: |
+          mkdir -p "$RUNNER_TEMP/secrets"
+          for s in opensearch_vector_password nats_vector_password replay_password; do
+            printf 'secret-de-test' > "$RUNNER_TEMP/secrets/$s"
+          done
+      - name: vector test
+        run: |
+          docker run --rm -v "$PWD/collectors/vector:/etc/vector:ro" \
+            -v "$RUNNER_TEMP/secrets:/run/secrets:ro" --entrypoint vector "$VECTOR_IMAGE" \
+            test '/etc/vector/conf.d/*.yaml' '/etc/vector/tests/*.yaml'
+      # `vector test` ne compile que les transformations exercées par un test
+      - name: vector validate
+        run: |
+          docker run --rm -v "$PWD/collectors/vector:/etc/vector:ro" \
+            -v "$RUNNER_TEMP/secrets:/run/secrets:ro" --entrypoint vector "$VECTOR_IMAGE" \
+            validate --no-environment '/etc/vector/conf.d/*.yaml'
+
+  prometheus:
+    name: Alertes d'exploitation (promtool)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: promtool check (configuration et règles)
+        run: |
+          docker run --rm -v "$PWD/config/prometheus:/etc/prometheus:ro" --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            check config /etc/prometheus/prometheus.yml
+      # Chaque alerte : un cas où elle se déclenche, un où elle reste muette
+      - name: promtool test rules
+        run: |
+          docker run --rm -v "$PWD/config/prometheus:/p:ro" -w /p/rules --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            test rules siem.test.yml
+
+  compose:
+    name: Docker Compose (syntaxe)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Profils et surcharges
+        run: |
+          docker compose --env-file .env.example config --quiet
+          docker compose --env-file .env.example --profile ai --profile observability config --quiet
+          AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
+            docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.ai-remote.yml --profile ai config --quiet
+      # Un pg_dump en échec ne doit produire ni fichier ni « réussite » (régression
+      # du 2026-12-20 : deux sauvegardes de 0 octet annoncées comme réussies).
+      # Intervalle court : le sleep orphelin garde la sortie ouverte jusqu à son terme.
+      - name: pg-backup.sh échoue proprement sans serveur
+        run: |
+          img=$(docker compose --env-file .env.example config --images | grep -m1 '^postgres:')
+          docker run --rm --user 70:70 --tmpfs /backups:uid=70,gid=70 \
+            -e PG_HOST=127.0.0.1 -e PG_PASSWORD_FILE=/dev/null -e PG_BACKUP_INTERVAL_SECS=2 \
+            -v "$PWD/config/postgres/pg-backup.sh:/pg-backup.sh:ro" --entrypoint /bin/sh "$img" -c '
+              set -u
+              if /bin/sh /pg-backup.sh once; then echo "once : code 0 malgré l échec"; exit 1; fi
+              out=$(timeout 5 /bin/sh /pg-backup.sh 2>&1 || true)
+              echo "$out" | grep -q "ÉCHEC de la sauvegarde" || { echo "boucle : $out"; exit 1; }
+              if echo "$out" | grep -q "sauvegarde /backups"; then echo "réussite annoncée : $out"; exit 1; fi
+              [ -z "$(ls -A /backups)" ] || { ls -la /backups; exit 1; }
+              echo "OK : échec signalé, aucun fichier"'
+
+  # Démonstration Kubernetes (lot 13a) : règles synchronisées, rendu Kustomize,
+  # validation des schémas. (Le dry-run sur un vrai serveur d'API est manuel :
+  # deploy/kubernetes/README.md.)
+  kubernetes:
+    name: Manifestes Kubernetes (rendu et schémas)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Règles synchronisées avec rules/
+        run: |
+          bash deploy/kubernetes/sync-rules.sh
+          git diff --exit-code -- deploy/kubernetes
+      - name: Rendu et validation
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo "$KUBECTL_IMAGE" \
+            kustomize --load-restrictor LoadRestrictionsNone deploy/kubernetes > rendered.yaml
+          docker run --rm -i "$KUBECONFORM_IMAGE" -strict -summary -kubernetes-version 1.38.0 - < rendered.yaml
+
+  secrets:
+    name: Secrets versionnés (gitleaks)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0          # tout l'historique, pas seulement le dernier commit
+          persist-credentials: false
+      - run: |
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" \
+            git /repo --redact --no-banner --gitleaks-ignore-path /repo/.gitleaksignore
+
+  images:
+    name: Image ${{ matrix.name }} (build et Trivy)
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: siem-engine, context: engine, bin: siem-engine }
+          - { name: siem-notify, context: engine, bin: siem-notify }
+          - { name: siem-soar, context: engine, bin: siem-soar }
+          - { name: siem-api, context: engine, bin: siem-api }
+          - { name: init, context: config/init, bin: "" }
+          - { name: siem-ai, context: ai, bin: "" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          args=()
+          if [ -n "${{ matrix.bin }}" ]; then args+=(--build-arg "BIN=${{ matrix.bin }}"); fi
+          docker build "${args[@]}" -t "siem-ci/${{ matrix.name }}:${{ github.sha }}" "${{ matrix.context }}"
+      # Bloquant : toute vulnérabilité HIGH ou CRITICAL pour laquelle un correctif existe.
+      - name: Trivy
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            "siem-ci/${{ matrix.name }}:${{ github.sha }}"
+      # SBOM CycloneDX de l'image (lot 13a) : inventaire des paquets et dépendances,
+      # publié comme artefact de la CI (90 jours) pour audit et suivi des CVE.
+      - name: SBOM (CycloneDX)
+        run: |
+          mkdir -p sbom
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/sbom:/out" "$TRIVY_IMAGE" \
+            image --format cyclonedx --output "/out/${{ matrix.name }}.cdx.json" \
+            "siem-ci/${{ matrix.name }}:${{ github.sha }}"
+          test -s "sbom/${{ matrix.name }}.cdx.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.name }}
+          path: sbom/${{ matrix.name }}.cdx.json
+          if-no-files-found: error

@@ -1,0 +1,1008 @@
+# =============================================================================
+# SIEM hybride de lab
+#
+# Budget mémoire (phase 7) : ~6,4 Go
+#   opensearch            3072 Mo (heap 1536 Mo)
+#   opensearch-dashboards 1024 Mo
+#   suricata               768 Mo (règles ET Open chargées en mémoire)
+#   nats                   256 Mo
+#   vector                 256 Mo
+#   siem-engine            256 Mo (moteur Rust)
+#   siem-notify             64 Mo (notifications Rust)
+#   siem-soar               64 Mo (réponse Rust)
+#   mailpit                 64 Mo (SMTP du lab)
+#   prometheus             256 Mo
+#   victim-linux           128 Mo (avec lab-agent)
+#   victim-web (nginx)      64 Mo
+#   lab-firewall            64 Mo
+#   attacker                64 Mo
+#   siem-init, certs-init   64 Mo chacun (s'arrêtent après l'initialisation)
+#
+# Réseaux :
+#   siem-backend : services du SIEM
+#   siem-lab     : victimes + attaquant, "internal" (aucun accès Internet) ;
+#                  seuls Vector (logs) et siem-soar (agents) sont reliés aux deux réseaux.
+#   victim-web, lab-firewall et suricata partagent l'espace réseau de
+#   victim-linux (network_mode: service:victim-linux) : même IP, ils voient
+#   tout le trafic qui arrive sur ce "serveur".
+#
+# Tous les ports sont liés à 127.0.0.1 : rien n'est exposé sur ton réseau.
+# =============================================================================
+name: siem-lab
+
+# Durcissement des services maison (phase 7) : utilisateur non root (image), aucune
+# capacité Linux, pas d'élévation de privilèges (setuid). Pas de read_only : Compose
+# COPIE les secrets « environment: » dans le conteneur, ce qu'un système de fichiers
+# en lecture seule interdit. Les fichiers système appartenant à root, le service ne
+# peut de toute façon pas les modifier.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ---------------------------------------------------------------------------
+  # Autorité de certification du lab (one-shot) : certificats TLS dans le volume
+  # « certs », jamais dans git. Renouvelés automatiquement avant expiration.
+  # ---------------------------------------------------------------------------
+  certs-init:
+    build: ./config/init
+    image: siem-lab/init:dev
+    container_name: siem-certs-init
+    entrypoint: ["/certs.sh"]
+    volumes:
+      - certs:/certs
+    network_mode: none            # n'a besoin d'aucun réseau
+    mem_limit: 64m
+    restart: "no"
+    logging: *default-logging
+
+  # Préparation des volumes (one-shot, root) : le dépôt de snapshots doit appartenir
+  # à l'utilisateur d'OpenSearch (uid 1000) avant son démarrage (lot 2).
+  storage-init:
+    image: siem-lab/init:dev
+    container_name: siem-storage-init
+    entrypoint: ["/volumes.sh"]
+    volumes:
+      - snapshots:/snapshots
+      - pg-backups:/pg-backups
+    network_mode: none
+    mem_limit: 64m
+    restart: "no"
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully   # même image, construite par certs-init
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Stockage et recherche
+  # ---------------------------------------------------------------------------
+  opensearch:
+    image: opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
+    container_name: siem-opensearch
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - cluster.name=siem-lab
+      - node.name=siem-opensearch
+      - discovery.type=single-node          # un seul nœud, pas d'élection
+      - bootstrap.memory_lock=true          # pas de swap pour la heap JVM
+      - OPENSEARCH_JAVA_OPTS=-Xms${OPENSEARCH_HEAP:-1536m} -Xmx${OPENSEARCH_HEAP:-1536m}
+      # Pas de configuration de démo (certificats et comptes aux secrets publics) :
+      # certificats de la CA du lab (config/opensearch/opensearch.yml), comptes par siem-init
+      - DISABLE_INSTALL_DEMO_CONFIG=true
+      # Seuils disque adaptés à un PC (bloque l'écriture avant de remplir le disque)
+      - cluster.routing.allocation.disk.watermark.low=85%
+      - cluster.routing.allocation.disk.watermark.high=90%
+      - cluster.routing.allocation.disk.watermark.flood_stage=95%
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    mem_limit: 3g
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+      - snapshots:/usr/share/opensearch/snapshots   # dépôt de sauvegardes (path.repo)
+      - ./config/opensearch/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
+      - type: volume                  # certificat et clé du nœud seulement
+        source: certs
+        target: /usr/share/opensearch/config/certs
+        read_only: true
+        volume: { subpath: opensearch }
+    ports:
+      - "127.0.0.1:9200:9200"
+    networks: [siem, siem-ai]   # siem-ai : réseau interne du profil « ai » (lot 11)
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+    healthcheck:
+      # Sans identifiants : 401 = HTTPS servi ET sécurité initialisée (503 sinon).
+      # Le certificat est vérifié par la CA du lab (pas de -k).
+      test: ["CMD-SHELL", "curl -s --cacert /usr/share/opensearch/config/certs/ca.crt -o /dev/null -w '%{http_code}' https://localhost:9200/ | grep -qE '200|401'"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    restart: unless-stopped
+    logging: *default-logging
+
+  opensearch-dashboards:
+    image: opensearchproject/opensearch-dashboards:3.10.0@sha256:e4370aec7ab2eef7b99678101d0fa0c686669f3d85817bfefc97f5822ac05393
+    container_name: siem-dashboards
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - OPENSEARCH_HOSTS=["https://opensearch:9200"]
+      # Compte serveur de Dashboards : nom imposé par OpenSearch, mot de passe secret (siem-init)
+      - OPENSEARCH_USERNAME=kibanaserver
+      - OPENSEARCH_PASSWORD=${OPENSEARCH_DASHBOARDS_PASSWORD:?définir OPENSEARCH_DASHBOARDS_PASSWORD dans .env}
+      - OPENSEARCH_SSL_VERIFICATIONMODE=full
+      - OPENSEARCH_SSL_CERTIFICATEAUTHORITIES=["/etc/siem/ca/ca.crt"]
+    volumes:
+      - &lab-ca
+        type: volume                  # certificat PUBLIC de la CA du lab, rien d'autre
+        source: certs
+        target: /etc/siem/ca
+        read_only: true
+        volume: { subpath: public }
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:5601:5601"
+    networks: [siem]
+    depends_on:
+      siem-init:
+        condition: service_completed_successfully   # le mot de passe de kibanaserver doit être fixé
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://localhost:5601/api/status | grep -qE '200|401'"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Bus de messages
+  # ---------------------------------------------------------------------------
+  nats:
+    image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    container_name: siem-nats
+    security_opt: ["no-new-privileges:true"]
+    command: ["-c", "/etc/nats/nats-server.conf"]
+    environment:
+      - NATS_ADMIN_PASSWORD=${NATS_ADMIN_PASSWORD:?définir NATS_ADMIN_PASSWORD dans .env (./scripts/init_env.ps1)}
+      - NATS_VECTOR_PASSWORD=${NATS_VECTOR_PASSWORD:?définir NATS_VECTOR_PASSWORD dans .env}
+      - NATS_ENGINE_PASSWORD=${NATS_ENGINE_PASSWORD:?définir NATS_ENGINE_PASSWORD dans .env}
+      - NATS_NOTIFIER_PASSWORD=${NATS_NOTIFIER_PASSWORD:?définir NATS_NOTIFIER_PASSWORD dans .env}
+      - NATS_SOAR_PASSWORD=${NATS_SOAR_PASSWORD:?définir NATS_SOAR_PASSWORD dans .env}
+      - NATS_API_PASSWORD=${NATS_API_PASSWORD:?définir NATS_API_PASSWORD dans .env (./scripts/init_env.ps1)}
+      - NATS_AI_PASSWORD=${NATS_AI_PASSWORD:?définir NATS_AI_PASSWORD dans .env (./scripts/init_env.ps1)}
+    mem_limit: 256m
+    volumes:
+      - ./config/nats/nats-server.conf:/etc/nats/nats-server.conf:ro
+      - nats-data:/data
+      - type: volume                  # certificat serveur NATS + CA (lot 3, mTLS)
+        source: certs
+        target: /etc/nats/tls
+        read_only: true
+        volume: { subpath: nats }
+    ports:
+      - "127.0.0.1:4222:4222"   # clients (moteur Rust lancé hors Docker pendant le dev)
+      - "127.0.0.1:8222:8222"   # monitoring HTTP
+    networks: [siem, siem-ai]
+    depends_on:
+      certs-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- 'http://localhost:8222/healthz?js-enabled-only=true' | grep -q ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Initialisation (one-shot) : index templates ECS, ISM, stream JetStream
+  # ---------------------------------------------------------------------------
+  siem-init:
+    build: ./config/init
+    image: siem-lab/init:dev
+    container_name: siem-init
+    environment:
+      - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD:?définir OPENSEARCH_ADMIN_PASSWORD dans .env}
+      - OPENSEARCH_VECTOR_PASSWORD=${OPENSEARCH_VECTOR_PASSWORD:?définir OPENSEARCH_VECTOR_PASSWORD dans .env}
+      - OPENSEARCH_ENGINE_PASSWORD=${OPENSEARCH_ENGINE_PASSWORD:?définir OPENSEARCH_ENGINE_PASSWORD dans .env}
+      - OPENSEARCH_SOAR_PASSWORD=${OPENSEARCH_SOAR_PASSWORD:?définir OPENSEARCH_SOAR_PASSWORD dans .env}
+      - OPENSEARCH_DASHBOARDS_PASSWORD=${OPENSEARCH_DASHBOARDS_PASSWORD:?définir OPENSEARCH_DASHBOARDS_PASSWORD dans .env}
+      - OPENSEARCH_API_PASSWORD=${OPENSEARCH_API_PASSWORD:?définir OPENSEARCH_API_PASSWORD dans .env (./scripts/init_env.ps1)}
+      - OPENSEARCH_AI_PASSWORD=${OPENSEARCH_AI_PASSWORD:?définir OPENSEARCH_AI_PASSWORD dans .env (./scripts/init_env.ps1)}
+      - NATS_ADMIN_PASSWORD=${NATS_ADMIN_PASSWORD:?définir NATS_ADMIN_PASSWORD dans .env (./scripts/init_env.ps1)}
+      - EVENTS_RETENTION_DAYS=${EVENTS_RETENTION_DAYS:-14}
+      - EVENTS_STREAM_MAX_AGE=${EVENTS_STREAM_MAX_AGE:-24h}
+      - EVENTS_STREAM_MAX_BYTES=${EVENTS_STREAM_MAX_BYTES:-1GB}
+      - ALERTS_RETENTION_DAYS=${ALERTS_RETENTION_DAYS:-90}
+      - SNAPSHOT_CRON=${SNAPSHOT_CRON:-0 3 * * *}
+      - SNAPSHOT_MAX_AGE=${SNAPSHOT_MAX_AGE:-14d}
+      - SNAPSHOT_MAX_COUNT=${SNAPSHOT_MAX_COUNT:-14}
+    volumes:
+      - ./dashboards/index-templates:/templates:ro
+      - ./dashboards/ism:/ism:ro
+      - type: volume                  # certificat du super-administrateur OpenSearch
+        source: certs
+        target: /certs
+        read_only: true
+        volume: { subpath: admin }
+    mem_limit: 64m
+    networks: [siem]
+    depends_on:
+      opensearch:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Collecte et normalisation ECS
+  # ---------------------------------------------------------------------------
+  vector:
+    image: timberio/vector:0.64.0-debian@sha256:7082f74b3b403057f75fdde4233a61e91c665b3c94106cd1792b86c2a5042a63
+    container_name: siem-vector
+    security_opt: ["no-new-privileges:true"]
+    command: ["--config", "/etc/vector/conf.d/*.yaml"]
+    environment:
+      - VECTOR_LOG=info
+    # Mots de passe lus par le backend de secrets de Vector (/run/secrets/<nom>)
+    secrets:
+      - opensearch_vector_password
+      - nats_vector_password
+      - replay_password
+    volumes:
+      - *lab-ca
+      - ./collectors/vector:/etc/vector:ro
+      - type: volume                  # rejeu HTTPS + client NATS (lot 3, mTLS)
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: vector }
+      - vector-data:/var/lib/vector         # buffers disque des sorties
+      - firewall-logs:/var/log/lab-firewall:ro
+      - suricata-logs:/var/log/suricata:ro
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:8686:8686"   # API Vector (/health, `vector top`)
+      - "127.0.0.1:8080:8080"   # entrée de rejeu (siemctl replay), authentifiée
+    networks:
+      siem: {}
+      lab: {}
+    depends_on:
+      siem-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8686 && printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q ok <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Moteur de détection (Rust)
+  # ---------------------------------------------------------------------------
+  siem-engine:
+    build: ./engine
+    image: siem-lab/engine:dev
+    container_name: siem-engine
+    <<: *hardened
+    environment:
+      - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
+      - NATS_USER=engine
+      - NATS_CA_FILE=/etc/siem/tls/ca.crt
+      - NATS_CERT_FILE=/etc/siem/tls/client.crt
+      - NATS_KEY_FILE=/etc/siem/tls/client.key
+      - NATS_PASSWORD_FILE=/run/secrets/nats_engine_password
+      - OPENSEARCH_URL=https://opensearch:9200
+      - OPENSEARCH_USER=siem-engine      # compte dédié : écrit siem-alerts-* et siem-health-*
+      - OPENSEARCH_PASSWORD_FILE=/run/secrets/opensearch_engine_password
+      - OPENSEARCH_CA_FILE=/etc/siem/ca/ca.crt
+      - SIEM_RULES_ROOT=/etc/siem/rules
+      - METRICS_ADDR=0.0.0.0:9100
+      - RUST_LOG=info
+      # Threat intel : chaque fournisseur est désactivé si sa clé est vide dans .env
+      - ABUSEIPDB_API_KEY_FILE=/run/secrets/abuseipdb_api_key
+      - OTX_API_KEY_FILE=/run/secrets/otx_api_key
+      - MISP_URL=${MISP_URL:-}
+      - MISP_API_KEY_FILE=/run/secrets/misp_api_key
+    secrets:
+      - nats_engine_password
+      - opensearch_engine_password
+      - abuseipdb_api_key
+      - otx_api_key
+      - misp_api_key
+    volumes:
+      - type: volume                  # certificat client NATS (lot 3, mTLS)
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: engine }
+      - *lab-ca
+      - ./rules:/etc/siem/rules:ro         # règles modifiables sans reconstruire l'image
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:9100:9100"   # métriques Prometheus
+    networks: [siem]
+    depends_on:
+      siem-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/siem-engine", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Notifications (Rust) : regroupement, Discord, email
+  # ---------------------------------------------------------------------------
+  siem-notify:
+    build:
+      context: ./engine
+      args:
+        BIN: siem-notify
+    image: siem-lab/notify:dev
+    container_name: siem-notify
+    <<: *hardened
+    environment:
+      - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
+      - NATS_USER=notifier
+      - NATS_CA_FILE=/etc/siem/tls/ca.crt
+      - NATS_CERT_FILE=/etc/siem/tls/client.crt
+      - NATS_KEY_FILE=/etc/siem/tls/client.key
+      - NATS_PASSWORD_FILE=/run/secrets/nats_notifier_password
+      - DISCORD_WEBHOOK_URL_FILE=/run/secrets/discord_webhook_url   # vide = journal seulement
+      - SMTP_URL=${SMTP_URL:-smtp://mailpit:1025}
+      - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-siem-lab@lab.example}
+      - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-soc@lab.example}
+      - NOTIFY_MIN_LEVEL=${NOTIFY_MIN_LEVEL:-medium}
+      # Masquage des champs sensibles dans les notifications (lot 9) : pseudonymes
+      - NOTIFY_MASK_FIELDS=${NOTIFY_MASK_FIELDS:-}
+      - NOTIFY_MASK_SALT=${NOTIFY_MASK_SALT:-}
+      - EMAIL_MIN_LEVEL=${EMAIL_MIN_LEVEL:-high}
+      - NOTIFY_GROUP_WAIT_SECS=${NOTIFY_GROUP_WAIT_SECS:-15}
+      - NOTIFY_GROUP_INTERVAL_SECS=${NOTIFY_GROUP_INTERVAL_SECS:-600}
+      - DASHBOARDS_URL=http://localhost:5601
+      - METRICS_ADDR=0.0.0.0:9101
+      # Alertes d'exploitation (lot 2) : lues dans Prometheus toutes les 30 s
+      - PROMETHEUS_URL=http://prometheus:9090
+      - PROMETHEUS_UI_URL=http://localhost:9090
+      - PLATFORM_POLL_SECS=30
+    secrets:
+      - nats_notifier_password
+      - discord_webhook_url
+    volumes:
+      - type: volume                  # certificat client NATS (lot 3, mTLS)
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: notify }
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:9101:9101"   # métriques Prometheus du notificateur
+    networks: [siem]
+    depends_on:
+      siem-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/app", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Réponse automatisée (SOAR, Rust) : playbooks, validation humaine, journal
+  # ---------------------------------------------------------------------------
+  siem-soar:
+    build:
+      context: ./engine
+      args:
+        BIN: siem-soar
+    image: siem-lab/soar:dev
+    container_name: siem-soar
+    <<: *hardened
+    environment:
+      - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
+      - NATS_USER=soar
+      - NATS_CA_FILE=/etc/siem/tls/ca.crt
+      - NATS_CERT_FILE=/etc/siem/tls/client.crt
+      - NATS_KEY_FILE=/etc/siem/tls/client.key
+      - NATS_PASSWORD_FILE=/run/secrets/nats_soar_password
+      - OPENSEARCH_URL=https://opensearch:9200
+      - OPENSEARCH_USER=siem-soar         # compte dédié : index siem-soar-actions seulement
+      - OPENSEARCH_PASSWORD_FILE=/run/secrets/opensearch_soar_password
+      - OPENSEARCH_CA_FILE=/etc/siem/ca/ca.crt
+      # Plafond global : dry-run par défaut, rien n'est exécuté
+      - SOAR_MAX_MODE=${SOAR_MAX_MODE:-dry-run}
+      - SOAR_APPROVAL_TTL_SECS=${SOAR_APPROVAL_TTL_SECS:-3600}
+      # Agents de réponse joignables : UNIQUEMENT des machines du lab
+      - SOAR_AGENTS=victim-linux=https://victim-linux:7070
+      - SOAR_TLS_DIR=/etc/siem/tls            # identité « siem-soar » auprès des agents
+      - LAB_AGENT_TOKEN_FILE=/run/secrets/lab_agent_token
+      # Journal d'audit en base : faits du SOAR transmis à siem-api (mTLS, lot 6b)
+      - SIEM_API_INTERNAL_URL=https://siem-api:9106
+      - SOAR_API_CLIENT=siem-api            # seul client admis sur l'API interne
+      - SIEM_RULES_ROOT=/etc/siem/rules
+      - PLAYBOOKS_DIR=/etc/siem/playbooks
+      - API_ADDR=0.0.0.0:9102
+      - METRICS_ADDR=0.0.0.0:9103
+      - RUST_LOG=info
+    secrets:
+      - nats_soar_password
+      - opensearch_soar_password
+      - lab_agent_token
+    volumes:
+      - type: volume                  # certificat client NATS (lot 3, mTLS)
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: soar }       # client NATS et agents, serveur de l'API interne (siem-soar)
+      - *lab-ca
+      - ./rules:/etc/siem/rules:ro
+      - ./playbooks:/etc/siem/playbooks:ro
+    mem_limit: 64m
+    # Aucun port publié (lot 6b) : l'API interne (9102) n'accepte que siem-api, en mTLS.
+    # Les analystes passent par siem-api (http://localhost:9104).
+    networks:
+      siem: {}
+      lab: {}                   # pour joindre les agents (victim-linux:7070)
+    depends_on:
+      siem-init:
+        condition: service_completed_successfully
+      siem-api:
+        condition: service_healthy   # journal d'audit (écoute interne de siem-api)
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/app", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Plan de contrôle (lot 6) : PostgreSQL (état des alertes, journal d'audit) et
+  # siem-api (API REST, interface de triage). Réseau interne « siem-control » :
+  # seul siem-api joint la base ; la base n'est pas exposée sur le poste.
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    container_name: siem-postgres
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - POSTGRES_DB=siem
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD_FILE=/run/secrets/pg_admin_password
+    secrets:
+      - pg_admin_password
+      - pg_migrate_password
+      - pg_api_password
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - pg-backups:/backups:ro           # lecture des sauvegardes pour pg_restore
+      - ./config/postgres/01-comptes.sh:/docker-entrypoint-initdb.d/01-comptes.sh:ro
+    mem_limit: 256m
+    networks: [siem-control]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d siem"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Sauvegarde logique quotidienne de PostgreSQL (lot 6b) : pg_dump -> volume pg-backups
+  pg-backup:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    container_name: siem-pg-backup
+    <<: *hardened
+    user: "70:70"                     # utilisateur postgres de l'image, sans capacité
+    # pas de read_only : Compose ne monte un secret issu de .env que dans un
+    # système de fichiers inscriptible
+    entrypoint: ["/bin/sh", "/pg-backup.sh"]
+    environment:
+      - PG_HOST=postgres
+      - PG_USER=siem_migrate          # propriétaire du schéma : lecture de tout
+      - PG_PASSWORD_FILE=/run/secrets/pg_migrate_password
+      - PG_BACKUP_INTERVAL_SECS=${PG_BACKUP_INTERVAL_SECS:-86400}
+      - PG_BACKUP_RETENTION_DAYS=${PG_BACKUP_RETENTION_DAYS:-14}
+    secrets:
+      - pg_migrate_password
+    volumes:
+      - pg-backups:/backups
+      - ./config/postgres/pg-backup.sh:/pg-backup.sh:ro
+    mem_limit: 64m
+    networks: [siem-control]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      siem-api-migrate:
+        condition: service_completed_successfully
+      storage-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Migrations du schéma (one-shot), avec le compte propriétaire des tables
+  siem-api-migrate:
+    build:
+      context: ./engine
+      args:
+        BIN: siem-api
+    image: siem-lab/api:dev
+    container_name: siem-api-migrate
+    <<: *hardened
+    command: ["migrate"]
+    environment:
+      - PG_HOST=postgres
+      - PG_MIGRATE_USER=siem_migrate
+      - PG_MIGRATE_PASSWORD_FILE=/run/secrets/pg_migrate_password
+    secrets:
+      - pg_migrate_password
+    mem_limit: 64m
+    networks: [siem-control]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *default-logging
+
+  siem-api:
+    image: siem-lab/api:dev
+    container_name: siem-api
+    <<: *hardened
+    environment:
+      - PG_HOST=postgres
+      - PG_USER=siem_api                     # aucun droit sur le schéma
+      - PG_PASSWORD_FILE=/run/secrets/pg_api_password
+      - OPENSEARCH_URL=https://opensearch:9200
+      - OPENSEARCH_USER=siem-api             # lecture des alertes et événements, statut des alertes
+      - OPENSEARCH_PASSWORD_FILE=/run/secrets/opensearch_api_password
+      - OPENSEARCH_CA_FILE=/etc/siem/ca/ca.crt
+      - NATS_URL=tls://nats:4222
+      - NATS_USER=api
+      - NATS_PASSWORD_FILE=/run/secrets/nats_api_password
+      - NATS_CA_FILE=/etc/siem/tls/ca.crt
+      - NATS_CERT_FILE=/etc/siem/tls/client.crt
+      - NATS_KEY_FILE=/etc/siem/tls/client.key
+      - SIEM_USERS_FILE=/run/secrets/siem_users   # comptes nominatifs (ADR-0006)
+      # TLS mutuel interne (lot 6b) : client de l'API du SOAR, écoute pour le SOAR
+      - API_TLS_DIR=/etc/siem/tls
+      - SOAR_URL=https://siem-soar:9102
+      - INTERNAL_ADDR=0.0.0.0:9106
+      - INTERNAL_CLIENT=siem-soar
+      - INCIDENT_RULES_FILE=/etc/siem/incidents/grouping.yml   # regroupement en incidents (lot 7)
+      - ASSETS_FILE=/etc/siem/assets/assets.yml   # inventaire et criticité des actifs (lot 13b)
+      # Assistant SOC (lot 12, profil « ai ») : siem-ai par TLS mutuel ; vide = désactivé
+      - AI_URL=${AI_URL-https://siem-ai:9110}
+      - AI_MAX_PER_MINUTE=${AI_MAX_PER_MINUTE:-6}
+      - API_ADDR=0.0.0.0:9104
+      - METRICS_ADDR=0.0.0.0:9105
+      - RUST_LOG=info
+    secrets:
+      - pg_api_password
+      - opensearch_api_password
+      - nats_api_password
+      - siem_users
+    volumes:
+      - ./config/incidents:/etc/siem/incidents:ro
+      - ./config/assets:/etc/siem/assets:ro
+      - *lab-ca
+      - type: volume                  # client NATS et SOAR, serveur de l'écoute interne
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: api }
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:9104:9104"   # API et interface de triage (authentifiées)
+    networks: [siem, siem-control, siem-ai]   # siem-ai : assistant SOC (lot 12)
+    depends_on:
+      siem-api-migrate:
+        condition: service_completed_successfully
+      siem-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/app", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # UEBA (lot 11, ADR-0009), profil optionnel : docker compose --profile ai up -d
+  # Lit les agrégats d'authentification (compte OpenSearch en lecture seule), apprend
+  # la référence de chaque compte (PyOD ECOD) et publie ses anomalies comme des
+  # ÉVÉNEMENTS (events.ueba) : la règle Sigma ueba_behavior_anomaly décide de
+  # l'alerte. Réseau interne : aucune sortie vers Internet, aucun port publié.
+  siem-ai:
+    build:
+      context: ./ai
+      target: runtime
+    image: siem-lab/ai:dev
+    container_name: siem-ai
+    profiles: [ai]
+    <<: *hardened
+    # Pas de read_only : Compose refuse les secrets « environment » sur un service en
+    # lecture seule (même limite que pg-backup). /tmp en tmpfs, modèles sur un volume.
+    tmpfs:
+      - /tmp:size=16m
+    environment:
+      - OPENSEARCH_URL=https://opensearch:9200
+      - OPENSEARCH_USER=siem-ai
+      - OPENSEARCH_PASSWORD_FILE=/run/secrets/opensearch_ai_password
+      - OPENSEARCH_CA_FILE=/etc/siem/ca/ca.crt
+      - NATS_URL=tls://nats:4222
+      - NATS_USER=ai
+      - NATS_PASSWORD_FILE=/run/secrets/nats_ai_password
+      - NATS_CA_FILE=/etc/siem/tls/ca.crt
+      - NATS_CERT_FILE=/etc/siem/tls/client.crt
+      - NATS_KEY_FILE=/etc/siem/tls/client.key
+      - UEBA_MODEL=${UEBA_MODEL:-ecod}
+      - UEBA_CONTAMINATION=${UEBA_CONTAMINATION:-0.005}
+      - UEBA_MIN_EVENTS=${UEBA_MIN_EVENTS:-3}
+      - UEBA_BASELINE_DAYS=${UEBA_BASELINE_DAYS:-7}
+      - UEBA_INTERVAL_SECS=${UEBA_INTERVAL_SECS:-3600}
+      - UEBA_MODEL_DIR=/models
+      # Assistant SOC (lot 12) : écoute HTTPS (TLS mutuel, client siem-api seul) et
+      # modèle local servi par Ollama, sur le même réseau interne
+      - AI_LISTEN=0.0.0.0:9110
+      - AI_TLS_DIR=/etc/siem/tls
+      - AI_ALLOWED_CLIENT=siem-api
+      - OLLAMA_URL=http://ollama:11434
+      - AI_LLM_MODEL=${AI_LLM_MODEL:-qwen3:4b}
+      - AI_LLM_MAX_TOKENS=${AI_LLM_MAX_TOKENS:-1200}
+      - AI_LLM_TIMEOUT_SECS=${AI_LLM_TIMEOUT_SECS:-240}
+      - AI_LLM_THREADS=${OLLAMA_CPUS:-8}
+    secrets:
+      - opensearch_ai_password
+      - nats_ai_password
+    volumes:
+      - ai-models:/models             # modèles versionnés (10 derniers conservés)
+      - *lab-ca
+      - type: volume                  # client NATS et serveur de l'assistant (TLS mutuel)
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: ai }
+    mem_limit: 512m
+    cpus: 1.0
+    networks: [siem-ai]
+    depends_on:
+      siem-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-m", "siem_ai", "healthcheck"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Modèle de langage LOCAL de l'assistant (lot 12, ADR-0009), profil « ai ».
+  # Réseau interne siem-ai seulement : il ne peut rien télécharger ni rien envoyer.
+  # Le modèle est installé une fois dans le volume par ./scripts/pull_model.ps1.
+  ollama:
+    image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
+    container_name: siem-ollama
+    profiles: [ai]
+    <<: *hardened
+    environment:
+      - OLLAMA_HOST=0.0.0.0:11434
+      - OLLAMA_KEEP_ALIVE=30m          # modèle gardé en mémoire 30 min après un appel
+      - OLLAMA_NUM_PARALLEL=1
+      - OLLAMA_MAX_LOADED_MODELS=1
+    volumes:
+      - ollama-models:/root/.ollama
+    mem_limit: 6g
+    cpus: ${OLLAMA_CPUS:-8}           # inférence sur CPU : le coût principal (docs/AI_ENGINE.md)
+    networks: [siem-ai]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Serveur SMTP du lab : reçoit les emails d'alerte, AUCUN n'est relayé vers
+  # l'extérieur. Interface web : http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    container_name: siem-mailpit
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - MP_MAX_MESSAGES=500
+    mem_limit: 64m
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [siem]
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Import des dashboards versionnés (dashboards/saved-objects/*.ndjson)
+  dashboards-init:
+    image: siem-lab/init:dev
+    container_name: siem-dashboards-init
+    entrypoint: ["/dashboards.sh"]
+    environment:
+      - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD}
+    volumes:
+      - ./dashboards/saved-objects:/saved-objects:ro
+    mem_limit: 64m
+    networks: [siem]
+    depends_on:
+      opensearch-dashboards:
+        condition: service_healthy
+      siem-init:
+        condition: service_completed_successfully
+    restart: "no"
+    logging: *default-logging
+
+  prometheus:
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    container_name: siem-prometheus
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./config/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus-data:/prometheus
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [siem]
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Grafana (lot 13a, profil « observability ») : tableaux de bord d'exploitation
+  # provisionnés depuis le dépôt, lecture seule de Prometheus, aucun autre accès.
+  grafana:
+    image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
+    container_name: siem-grafana
+    profiles: [observability]
+    <<: *hardened
+    # Pas de read_only : Compose refuse les secrets « environment » sur un service en lecture seule
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD__FILE=/run/secrets/grafana_admin_password
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=false
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
+      - GF_NEWS_NEWS_FEED_ENABLED=false
+      - GF_PLUGINS_PREINSTALL_DISABLED=true
+      - GF_SECURITY_COOKIE_SAMESITE=strict
+      - GF_SECURITY_DISABLE_GRAVATAR=true
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/siem-overview.json
+    secrets:
+      - grafana_admin_password
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [siem]
+    restart: unless-stopped
+    logging: *default-logging
+
+  # ---------------------------------------------------------------------------
+  # Lab : victime Linux et attaquant (réseau isolé)
+  # ---------------------------------------------------------------------------
+  victim-linux:
+    build:
+      context: ./lab/victim-linux
+      additional_contexts:
+        engine: ./engine        # sources Rust de lab-agent (compilé dans l'image)
+    image: siem-lab/victim-linux:dev
+    container_name: siem-victim-linux
+    hostname: victim-linux
+    # lab-agent pose la quarantaine nftables, dans l'espace réseau de la victime seulement
+    cap_add: [NET_ADMIN]
+    environment:
+      - LAB_VICTIM_PASSWORD=${LAB_VICTIM_PASSWORD:?définir LAB_VICTIM_PASSWORD dans .env}
+      - LAB_AGENT_TOKEN_FILE=/run/secrets/lab_agent_token
+      - LAB_AGENT_ALLOWED_HOSTS=siem-soar          # seul client accepté
+      - LAB_AGENT_CLIENT_NAME=siem-soar            # identité exigée du certificat client (lot 3)
+      - LAB_AGENT_PROTECTED_HOSTS=vector,siem-soar # jamais bloqués
+      - LAB_AGENT_LOG_COLLECTORS=vector            # restent joignables en quarantaine
+    secrets:
+      - lab_agent_token
+    volumes:
+      - type: volume                  # API HTTPS de lab-agent (lot 3, mTLS)
+        source: certs
+        target: /etc/siem/tls
+        read_only: true
+        volume: { subpath: lab-agent }
+    labels:
+      siem.lab: "true"        # cible autorisée pour les actions SOAR (phase 6)
+    mem_limit: 128m
+    networks: [lab]
+    depends_on:
+      vector:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *default-logging
+
+  # Capteurs et services du "serveur" victim-linux (même espace réseau)
+  victim-web:
+    image: nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
+    container_name: siem-victim-web
+    network_mode: "service:victim-linux"
+    volumes:
+      - ./lab/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./lab/nginx/html:/usr/share/nginx/html:ro
+    mem_limit: 64m
+    depends_on:
+      victim-linux:
+        condition: service_started
+      vector:
+        condition: service_healthy   # nginx résout "vector" au démarrage
+    restart: unless-stopped
+    logging: *default-logging
+
+  lab-firewall:
+    build: ./lab/firewall
+    image: siem-lab/firewall:dev
+    container_name: siem-lab-firewall
+    network_mode: "service:victim-linux"
+    cap_add: [NET_ADMIN]          # nftables + NFLOG, dans l'espace réseau de la victime seulement
+    volumes:
+      - firewall-logs:/var/log/lab-firewall
+    labels:
+      siem.lab: "true"
+    mem_limit: 64m
+    depends_on:
+      victim-linux:
+        condition: service_started
+    restart: unless-stopped
+    logging: *default-logging
+
+  suricata:
+    build: ./collectors/suricata
+    image: siem-lab/suricata:dev
+    container_name: siem-suricata
+    network_mode: "service:victim-linux"
+    cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
+    # af-packet sur eth0 de la victime ; -k none : pas de vérification des sommes de
+    # contrôle (les veth Docker les délèguent à la carte : elles paraîtraient fausses)
+    # threads=2 : par défaut, un thread par cœur (16 ici), inutile pour un serveur de lab
+    command: ["--af-packet=eth0", "-k", "none", "--set", "sensor-name=victim-linux", "--set", "detect.profile=low", "--set", "af-packet.0.threads=2"]
+    volumes:
+      - suricata-logs:/var/log/suricata
+    mem_limit: 768m
+    depends_on:
+      victim-linux:
+        condition: service_started
+    restart: unless-stopped
+    logging: *default-logging
+
+  attacker:
+    build: ./lab/attacker
+    image: siem-lab/attacker:dev
+    container_name: siem-attacker
+    hostname: attacker
+    labels:
+      siem.lab: "true"
+    mem_limit: 64m
+    networks: [lab]
+    restart: unless-stopped
+    logging: *default-logging
+
+networks:
+  siem:
+    name: siem-backend
+  siem-control:
+    name: siem-control
+    internal: true            # plan de contrôle : aucune sortie, aucun accès depuis le lab
+  lab:
+    name: siem-lab
+    internal: true            # pas de passerelle vers l'extérieur
+  siem-ai:
+    name: siem-ai
+    internal: true            # IA (lot 11) : OpenSearch et NATS seulement, aucune sortie
+
+volumes:
+  opensearch-data:
+  nats-data:
+  vector-data:
+  prometheus-data:
+  firewall-logs:
+  suricata-logs:
+  certs:                      # CA et certificats du lab (certs-init)
+  snapshots:                  # sauvegardes OpenSearch (dépôt « siem-backups », lot 2)
+  pg-data:                    # PostgreSQL du plan de contrôle (lot 6)
+  pg-backups:                 # sauvegardes pg_dump (lot 6b)
+  ai-models:                  # modèles UEBA de siem-ai (lot 11)
+  ollama-models:              # modèle de langage local de l'assistant (lot 12)
+  grafana-data:               # état de Grafana (sessions, préférences), lot 13a
+
+# Secrets Compose alimentés par les variables de .env, montés en fichiers
+# dans /run/secrets/ des seuls services qui les déclarent.
+secrets:
+  # Comptes OpenSearch dédiés (phase 7) : chaque service n'écrit que SES index
+  opensearch_vector_password:
+    environment: OPENSEARCH_VECTOR_PASSWORD
+  opensearch_engine_password:
+    environment: OPENSEARCH_ENGINE_PASSWORD
+  opensearch_soar_password:
+    environment: OPENSEARCH_SOAR_PASSWORD
+  nats_vector_password:
+    environment: NATS_VECTOR_PASSWORD
+  nats_engine_password:
+    environment: NATS_ENGINE_PASSWORD
+  replay_password:
+    environment: REPLAY_PASSWORD
+  # Facultatifs : vides = fournisseur de threat intel désactivé
+  abuseipdb_api_key:
+    environment: ABUSEIPDB_API_KEY
+  otx_api_key:
+    environment: OTX_API_KEY
+  misp_api_key:
+    environment: MISP_API_KEY
+  nats_notifier_password:
+    environment: NATS_NOTIFIER_PASSWORD
+  # Facultatif : vide = notifications dans le journal seulement
+  discord_webhook_url:
+    environment: DISCORD_WEBHOOK_URL
+  # SOAR (phase 6)
+  nats_soar_password:
+    environment: NATS_SOAR_PASSWORD
+  lab_agent_token:
+    environment: LAB_AGENT_TOKEN
+  # Comptes nominatifs du SIEM (lot 4) : fichier hors git, géré par « siemctl user »,
+  # créé vide par scripts/init_env.ps1. Relu par siem-soar quand il change.
+  siem_users:
+    file: ./secrets/siem-users.yml
+  grafana_admin_password:     # lot 13a, profil observability
+    environment: GRAFANA_ADMIN_PASSWORD
+  # Plan de contrôle (lot 6)
+  pg_admin_password:
+    environment: POSTGRES_ADMIN_PASSWORD
+  pg_migrate_password:
+    environment: PG_MIGRATE_PASSWORD
+  pg_api_password:
+    environment: PG_API_PASSWORD
+  opensearch_api_password:
+    environment: OPENSEARCH_API_PASSWORD
+  nats_ai_password:
+    environment: NATS_AI_PASSWORD
+  opensearch_ai_password:
+    environment: OPENSEARCH_AI_PASSWORD
+  nats_api_password:
+    environment: NATS_API_PASSWORD

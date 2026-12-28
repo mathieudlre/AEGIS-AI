@@ -1,0 +1,83 @@
+# Correspondance événement ECS -> logsource Sigma.
+# Pour chaque événement, le moteur calcule son logsource (product, category,
+# service) avec cette table, puis n'évalue que les règles dont le logsource est
+# compatible. Une règle "product: linux, category: process_creation" ne sera donc
+# jamais évaluée sur un échec SSH.
+#
+# Chaque entrée : les conditions ECS (toutes requises ; une liste = l'une des
+# valeurs ; un champ tableau ECS correspond s'il CONTIENT la valeur) et le
+# logsource attribué. Toutes les entrées vraies s'appliquent, DANS L'ORDRE :
+# une entrée plus bas peut remplacer une valeur posée plus haut.
+#   set   : complète le logsource PRINCIPAL de l'événement ;
+#   extra : ajoute un logsource SUPPLÉMENTAIRE (l'événement est aussi évalué
+#           sous celui-ci), pour les enrichissements transverses.
+logsources:
+  # --------------------------------------------------------------- Linux
+  - when: { host.os.type: linux }
+    set: { product: linux }
+  - when: { host.os.type: linux, event.category: process, event.type: start }
+    set: { category: process_creation }
+  - when: { host.os.type: linux, event.dataset: system.auth }
+    set: { service: auth }
+  - when: { host.os.type: linux, event.dataset: system.syslog }
+    set: { service: syslog }
+  - when: { event.module: auditd }
+    set: { service: auditd }
+
+  # ------------------------------------------------------------- Windows
+  - when: { host.os.type: windows }
+    set: { product: windows }
+  - when: { host.os.type: windows, event.category: process, event.type: start }
+    set: { category: process_creation }
+  - when: { winlog.channel: Security }
+    set: { service: security }
+  - when: { winlog.channel: Microsoft-Windows-Sysmon/Operational }
+    set: { service: sysmon }
+  - when: { winlog.channel: [Microsoft-Windows-PowerShell/Operational, Windows PowerShell] }
+    set: { service: powershell }
+  - when: { winlog.channel: Microsoft-Windows-Sysmon/Operational, event.code: "3" }
+    set: { category: network_connection }
+  - when: { winlog.channel: Microsoft-Windows-Sysmon/Operational, event.code: "10" }
+    set: { category: process_access }
+  - when: { winlog.channel: Microsoft-Windows-Sysmon/Operational, event.code: "11" }
+    set: { category: file_event }
+  - when: { winlog.channel: Microsoft-Windows-Sysmon/Operational, event.code: ["12", "13", "14"] }
+    set: { category: registry_event }
+  - when: { winlog.channel: Microsoft-Windows-Sysmon/Operational, event.code: "22" }
+    set: { category: dns_query }
+  - when: { event.code: "4104", event.module: windows }
+    set: { category: ps_script }
+
+  # ------------------------------------------- Transverse : authentifications
+  # Catégorie propre au lab (pas dans la taxonomie Sigma) : toute source qui
+  # produit event.category = authentication, quel que soit le produit.
+  - when: { event.category: authentication }
+    set: { category: authentication }
+
+  # -------------------------------------------- Signaux de siem-ai (lot 11)
+  # Les anomalies UEBA arrivent comme des événements du module « ueba » ; la
+  # règle ueba_behavior_anomaly en fait une alerte de niveau bas.
+  - when: { event.module: ueba }
+    set: { product: siem, service: ueba }
+
+  # ---------------------------------------------------------- Cloud / SaaS
+  - when: { event.dataset: aws.cloudtrail }
+    set: { product: aws, service: cloudtrail }
+  - when: { event.dataset: o365.audit }
+    set: { product: m365, service: audit }
+
+  # ------------------------------------------------------------------ Web
+  - when: { event.dataset: nginx.access }
+    set: { category: webserver }
+
+  # --------------------------------------------- Réseau (après Linux : remplace product)
+  - when: { event.module: suricata }
+    set: { product: suricata, service: eve }
+  - when: { event.module: firewall }
+    set: { product: firewall, service: nftables }
+
+  # ------------------------------------------ Threat intel (logsource supplémentaire)
+  # Événement annoté par le moteur (IP malveillante connue) : évalué AUSSI sous
+  # category: threat_intel, sans perdre son logsource principal.
+  - when: { siem.intel.status: match }
+    extra: { category: threat_intel }
