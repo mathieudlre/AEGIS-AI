@@ -1,0 +1,1 @@
+Resume AEGIS by reading CLAUDE.md, docs/index.md and the current backlog/ADRs. Inspect Git status and recent changes, do not overwrite existing work. Identify the last completed issue with evidence, open blockers and next ready issue. Report a brief plan and wait for approval before implementation if not already authorized.

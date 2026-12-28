@@ -1,0 +1,62 @@
+[
+  {
+    "schema_version": "1.0",
+    "source_event_id": "lab-1",
+    "observed_at": "2026-01-01T10:01:00Z",
+    "event_type": "authentication",
+    "actor": "lab-user",
+    "asset": "lab-host-01",
+    "outcome": "failure",
+    "attributes": {
+      "source": "synthetic-fixture"
+    }
+  },
+  {
+    "schema_version": "1.0",
+    "source_event_id": "lab-2",
+    "observed_at": "2026-01-01T10:02:00Z",
+    "event_type": "authentication",
+    "actor": "lab-user",
+    "asset": "lab-host-01",
+    "outcome": "failure",
+    "attributes": {
+      "source": "synthetic-fixture"
+    }
+  },
+  {
+    "schema_version": "1.0",
+    "source_event_id": "lab-3",
+    "observed_at": "2026-01-01T10:03:00Z",
+    "event_type": "authentication",
+    "actor": "lab-user",
+    "asset": "lab-host-01",
+    "outcome": "failure",
+    "attributes": {
+      "source": "synthetic-fixture"
+    }
+  },
+  {
+    "schema_version": "1.0",
+    "source_event_id": "lab-4",
+    "observed_at": "2026-01-01T10:04:00Z",
+    "event_type": "authentication",
+    "actor": "lab-user",
+    "asset": "lab-host-01",
+    "outcome": "success",
+    "attributes": {
+      "source": "synthetic-fixture"
+    }
+  },
+  {
+    "schema_version": "1.0",
+    "source_event_id": "lab-benign-1",
+    "observed_at": "2026-01-01T10:05:00Z",
+    "event_type": "authentication",
+    "actor": "lab-other",
+    "asset": "lab-host-01",
+    "outcome": "success",
+    "attributes": {
+      "source": "synthetic-fixture"
+    }
+  }
+]
