@@ -65,10 +65,29 @@ SOFTWARE.
 ## Dependencies
 
 ### Rust crates
-Listed in `engine/Cargo.lock` and restricted to permissive licenses by `engine/deny.toml`. Sigma evaluation uses `rsigma` (MIT, pinned). `cargo deny` was not run in AEGIS; that belongs to AEGIS-003. Binary distributions must include the license texts of their crates.
+Listed in `engine/Cargo.lock` and restricted to permissive licenses by `engine/deny.toml`. Sigma evaluation uses `rsigma` (MIT, pinned). `cargo deny check` 0.22.2 passed in AEGIS on 2026-12-28, see the [baseline report](docs/assessment/ci-baseline-report.md). Binary distributions must include the license texts of their crates.
 
 ### Python packages
-Direct packages are listed in `ai/requirements.txt` and `ai/requirements-dev.txt`. Their licenses, and those of transitive packages, have not been inventoried; this is tracked in AEGIS-003.
+Direct packages are listed in `ai/requirements.in` and `ai/requirements-dev.in`. All versions, including transitive ones, are locked with hashes in the matching `.txt` files. Licenses below come from the metadata and license files of the locked wheels, checked on 2026-12-28.
+
+| License | Packages |
+|---|---|
+| MIT | `anyio`, `fonttools`, `h11`, `narwhals`, `pyparsing`; tests only: `iniconfig`, `pluggy`, `pytest` |
+| BSD-3-Clause or BSD | `cloudpickle`, `contourpy`, `cycler`, `httpcore`, `httpx`, `idna`, `joblib`, `kiwisolver`, `numba`, `numpy`, `python-dateutil`, `scikit-learn`, `scipy`, `threadpoolctl` |
+| BSD-2-Clause | `pyod`; tests only: `pygments` |
+| Apache-2.0 | `nats-py`, `tzdata`; `packaging` (or BSD-2-Clause) |
+| BSD-2-Clause and Apache-2.0 with LLVM exception | `llvmlite` |
+| MIT-CMU | `pillow` |
+| PSF-2.0 or PSF-based | `typing-extensions`, `matplotlib` |
+| MPL-2.0 | `certifi` |
+
+Points to handle before distributing an image that contains these packages (AEGIS-021):
+
+- **Copyleft runtime libraries.** The Linux wheels of `numpy`, `scipy` and `scikit-learn` bundle GCC runtime libraries under GPL-3.0-or-later with the GCC runtime library exception. `scipy` also bundles `libquadmath`, declared as LGPL-2.1-or-later. Keep these notices and assess the LGPL terms.
+- **`certifi`** is MPL-2.0. It is used unmodified; keep its license and source reference.
+- **Bundled third-party code.** `pillow` includes image libraries, and `matplotlib` includes fonts and code under several licenses, including SIL OFL 1.1. Keep the license files shipped in the wheels.
+
+`pip-audit` and its dependencies (`ai/requirements-audit.in`) run in CI only and are not distributed. Their licenses were not inventoried.
 
 ### Containers run beside the application
 Used unmodified and not redistributed by this repository. Licenses as recorded by the SIEM on 2026-12-14, not re-verified.

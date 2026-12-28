@@ -34,7 +34,7 @@ The 10 excluded files are all under `deploy/kubernetes/`: `README.md`, `api.yaml
 
 Reason: Kubernetes is outside the MVP ([AEGIS-ADR-001](docs/adr/001.md)). Consequences:
 
-- The `kubernetes` job of the archived CI workflow cannot run. AEGIS-003 must remove it.
+- The `kubernetes` job of the archived CI workflow cannot run. The AEGIS workflow does not include it.
 - Four links in the archived documentation are dead.
 - No imported code, test or Compose file depends on this folder.
 
@@ -60,7 +60,7 @@ All other samples are described as synthetic by the SIEM. A pattern search for p
 ## Licensing status
 
 - The SIEM declares `MIT` in `engine/Cargo.toml`, inherited by its 13 crates. It has no `LICENSE` file.
-- All `Cargo.toml` files and `engine/deny.toml` are unchanged. Removing the MIT declaration is deferred to AEGIS-003 and needs explicit owner approval.
+- All `Cargo.toml` files and `engine/deny.toml` are unchanged. The effect of removing the MIT declaration was measured in AEGIS-003 ([results](docs/assessment/ci-baseline-report.md#effect-of-removing-the-mit-declaration)). Removal still needs explicit owner approval.
 - The AEGIS license is undecided until AEGIS-021. Until then, no reuse rights are granted for AEGIS. The copy already published in the SIEM repository is unaffected.
 
 ## Reading imported references
@@ -75,3 +75,11 @@ Comments in the imported code keep their original wording. `ADR-0001` to `ADR-00
 ## Later changes
 
 Later SIEM fixes are ported by hand and cite their source commit. There is no automatic synchronization. The SIEM repository is never modified from here.
+
+Imported files changed in AEGIS since the import commit. Integrity checks against the manifest must target `f0929bf`, not `main`:
+
+| Issue | Files | Change |
+|---|---|---|
+| AEGIS-003 | `ai/requirements.txt`, `ai/requirements-dev.txt` | Now generated locks with hashes; direct versions moved to `.in` files, unchanged |
+| AEGIS-003 | `ai/Dockerfile` | Installs from the locks, wheels only |
+| AEGIS-003 | `scripts/test_vector.ps1` | Reads the Vector image from `docker-compose.yml` |

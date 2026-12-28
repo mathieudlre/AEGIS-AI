@@ -1,6 +1,6 @@
 # DevSecOps design
 
-The imported SIEM workflow is the baseline. No workflow runs in AEGIS until AEGIS-003.
+The workflow is `.github/workflows/ci.yml`, derived from the archived SIEM workflow. It runs only on pull requests to `main`. Other triggers will be proposed after the first run is measured. The end-to-end and isolation stages below are not implemented yet.
 
 ## Pull requests
 
@@ -23,4 +23,7 @@ Build AMD64 and ARM64 images, scan both, and record digests, SBOM and migration 
 - Terraform is limited to validation and plan in CI. No automatic apply.
 - No automatic merge by coding agents.
 - Security exceptions follow the [maintenance policy](../engineering/maintenance-policy.md).
-- All CI data is synthetic.
+- CI data is synthetic, except the OTRF extracts in [PROVENANCE.md](../../PROVENANCE.md#public-laboratory-test-data).
+- Suites that read these extracts run through `scripts/ci/run_filtered.sh`. It prints test names, results and counts, keeps the exit code, and deletes the raw output. Never upload raw output as an artifact.
+- A check that processed nothing fails.
+- `scripts/ci/tests/selftest.sh` tests the control scripts on synthetic data, with failing cases. Run it after changing them.

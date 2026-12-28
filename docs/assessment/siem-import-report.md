@@ -60,6 +60,8 @@ One early scan of an archive stream processed 0 bytes and proved nothing. It was
 
 The Definition of Done requires existing SIEM tests to pass. On 2026-12-28 the owner approved deferring application tests to AEGIS-003. Not run: Rust, Python, Vector, promtool, Compose validation, `cargo deny` and image builds. The `check_*.ps1` scripts were not run either; AEGIS-004 replaces them.
 
+**Closed by AEGIS-003:** these checks were run on 2026-12-28, see the [baseline report](ci-baseline-report.md).
+
 ## Known limitations
 
 - The archived CI cannot be enabled as is: its `kubernetes` job needs excluded files.

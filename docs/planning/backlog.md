@@ -1,6 +1,6 @@
 # Issue backlog
 
-The owner approved this backlog on 2026-12-28 (D09). AEGIS-000, AEGIS-001 and AEGIS-002 are done. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
+The owner approved this backlog on 2026-12-28 (D09). AEGIS-000, AEGIS-001 and AEGIS-002 are done. AEGIS-003 is in progress. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
 
 Rules for every issue:
 
@@ -66,10 +66,11 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Approved exception to the Definition of Done: application tests were not run and are deferred to AEGIS-003. See the [report](../assessment/siem-import-report.md).
 
 ## AEGIS-003 — Green CI and dependency baseline
-- Status: TODO; milestone: M1; dependencies: AEGIS-002
+- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-002
 - Scope: Run the imported CI in AEGIS. Lock Python dependencies with hashes, align the Vector version, resolve the Pillow advisory, apply the maintenance policy. Start from the archived workflow in `docs/legacy/siem/repository-config/`, without its `kubernetes` job. Decide on the MIT declaration in the Rust manifests. Inventory the licenses of direct and transitive Python packages. Submit the two inherited RUSTSEC exceptions to the owner.
 - Acceptance: All jobs pass. Pillow is fixed by an upgrade, or by a dated exception **approved separately by the owner**. CI and Compose use the same Vector version.
 - Acceptance, licensing: Ownership and license obligations are verified. The effect of removing the MIT declaration is evaluated, including `[licenses.private] ignore = true` in `deny.toml`, which relies on the existing `publish = false`. `cargo deny` is run before and after any change, and third-party license checks are not weakened. The declaration is removed only with explicit owner approval.
+- Progress: local baseline recorded in the [report](../assessment/ci-baseline-report.md). Open: Pillow 13.1.0, first CI run, MIT decision, Dependabot in a separate pull request.
 
 ## AEGIS-004 — Linux integration suite and profiles
 - Status: TODO; milestone: M1; dependencies: AEGIS-003
