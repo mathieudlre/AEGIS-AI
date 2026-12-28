@@ -1,3 +1,8 @@
-# Infrastructure
+# Deployment
 
-No Terraform resources yet. The imported Compose files are at the repository root until AEGIS-004. Read docs/cloud/oci.md and approve AEGIS-004 (Compose) or AEGIS-018 (Terraform) before creating executable infrastructure. Keep secrets/state/plans out of Git. Use separate local and approved demo configuration.
+- `docker-compose.yml`: the local stack.
+- `docker-compose.ai-remote.yml`: optional override for a remote AI provider. It gives `siem-ai` Internet access.
+
+Run Compose from the repository root. `COMPOSE_FILE` in the root `.env` selects the main file. With explicit `-f` options, also pass `--env-file .env`: Compose then looks for `.env` in this folder, not at the root.
+
+No Terraform resources yet. Read [the OCI design](../docs/cloud/oci.md) and approve AEGIS-018 before creating any. Keep secrets/state/plans out of Git. Use separate local and approved demo configuration.

@@ -51,7 +51,7 @@ services:
   # « certs », jamais dans git. Renouvelés automatiquement avant expiration.
   # ---------------------------------------------------------------------------
   certs-init:
-    build: ./config/init
+    build: ../config/init
     image: aegis/init:${AEGIS_TAG:-dev}
     entrypoint: ["/certs.sh"]
     volumes:
@@ -103,7 +103,7 @@ services:
     volumes:
       - opensearch-data:/usr/share/opensearch/data
       - snapshots:/usr/share/opensearch/snapshots   # dépôt de sauvegardes (path.repo)
-      - ./config/opensearch/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
+      - ../config/opensearch/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
       - type: volume                  # certificat et clé du nœud seulement
         source: certs
         target: /usr/share/opensearch/config/certs
@@ -178,7 +178,7 @@ services:
       - NATS_AI_PASSWORD=${NATS_AI_PASSWORD:?définir NATS_AI_PASSWORD dans .env (./scripts/init_env.ps1)}
     mem_limit: 256m
     volumes:
-      - ./config/nats/nats-server.conf:/etc/nats/nats-server.conf:ro
+      - ../config/nats/nats-server.conf:/etc/nats/nats-server.conf:ro
       - nats-data:/data
       - type: volume                  # certificat serveur NATS + CA (lot 3, mTLS)
         source: certs
@@ -204,7 +204,7 @@ services:
   # Initialisation (one-shot) : index templates ECS, ISM, stream JetStream
   # ---------------------------------------------------------------------------
   siem-init:
-    build: ./config/init
+    build: ../config/init
     image: aegis/init:${AEGIS_TAG:-dev}
     environment:
       - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD:?définir OPENSEARCH_ADMIN_PASSWORD dans .env}
@@ -223,8 +223,8 @@ services:
       - SNAPSHOT_MAX_AGE=${SNAPSHOT_MAX_AGE:-14d}
       - SNAPSHOT_MAX_COUNT=${SNAPSHOT_MAX_COUNT:-14}
     volumes:
-      - ./dashboards/index-templates:/templates:ro
-      - ./dashboards/ism:/ism:ro
+      - ../dashboards/index-templates:/templates:ro
+      - ../dashboards/ism:/ism:ro
       - type: volume                  # certificat du super-administrateur OpenSearch
         source: certs
         target: /certs
@@ -256,7 +256,7 @@ services:
       - replay_password
     volumes:
       - *lab-ca
-      - ./collectors/vector:/etc/vector:ro
+      - ../collectors/vector:/etc/vector:ro
       - type: volume                  # rejeu HTTPS + client NATS (lot 3, mTLS)
         source: certs
         target: /etc/siem/tls
@@ -287,7 +287,7 @@ services:
   # Moteur de détection (Rust)
   # ---------------------------------------------------------------------------
   siem-engine:
-    build: ./engine
+    build: ../engine
     image: aegis/engine:${AEGIS_TAG:-dev}
     <<: *hardened
     environment:
@@ -322,7 +322,7 @@ services:
         read_only: true
         volume: { subpath: engine }
       - *lab-ca
-      - ./rules:/etc/siem/rules:ro         # règles modifiables sans reconstruire l'image
+      - ../rules:/etc/siem/rules:ro         # règles modifiables sans reconstruire l'image
     mem_limit: 256m
     ports:
       - "127.0.0.1:${AEGIS_ENGINE_PORT:-19100}:9100"   # métriques Prometheus
@@ -344,7 +344,7 @@ services:
   # ---------------------------------------------------------------------------
   siem-notify:
     build:
-      context: ./engine
+      context: ../engine
       args:
         BIN: siem-notify
     image: aegis/notify:${AEGIS_TAG:-dev}
@@ -403,7 +403,7 @@ services:
   # ---------------------------------------------------------------------------
   siem-soar:
     build:
-      context: ./engine
+      context: ../engine
       args:
         BIN: siem-soar
     image: aegis/soar:${AEGIS_TAG:-dev}
@@ -445,8 +445,8 @@ services:
         read_only: true
         volume: { subpath: soar }       # client NATS et agents, serveur de l'API interne (siem-soar)
       - *lab-ca
-      - ./rules:/etc/siem/rules:ro
-      - ./playbooks:/etc/siem/playbooks:ro
+      - ../rules:/etc/siem/rules:ro
+      - ../playbooks:/etc/siem/playbooks:ro
     mem_limit: 64m
     # Aucun port publié (lot 6b) : l'API interne (9102) n'accepte que siem-api, en mTLS.
     # Les analystes passent par siem-api (http://localhost:19104).
@@ -486,7 +486,7 @@ services:
     volumes:
       - pg-data:/var/lib/postgresql/data
       - pg-backups:/backups:ro           # lecture des sauvegardes pour pg_restore
-      - ./config/postgres/01-comptes.sh:/docker-entrypoint-initdb.d/01-comptes.sh:ro
+      - ../config/postgres/01-comptes.sh:/docker-entrypoint-initdb.d/01-comptes.sh:ro
     mem_limit: 256m
     networks: [siem-control]
     healthcheck:
@@ -515,7 +515,7 @@ services:
       - pg_migrate_password
     volumes:
       - pg-backups:/backups
-      - ./config/postgres/pg-backup.sh:/pg-backup.sh:ro
+      - ../config/postgres/pg-backup.sh:/pg-backup.sh:ro
     mem_limit: 64m
     networks: [siem-control]
     depends_on:
@@ -531,7 +531,7 @@ services:
   # Migrations du schéma (one-shot), avec le compte propriétaire des tables
   siem-api-migrate:
     build:
-      context: ./engine
+      context: ../engine
       args:
         BIN: siem-api
     image: aegis/api:${AEGIS_TAG:-dev}
@@ -588,8 +588,8 @@ services:
       - nats_api_password
       - siem_users
     volumes:
-      - ./config/incidents:/etc/siem/incidents:ro
-      - ./config/assets:/etc/siem/assets:ro
+      - ../config/incidents:/etc/siem/incidents:ro
+      - ../config/assets:/etc/siem/assets:ro
       - *lab-ca
       - type: volume                  # client NATS et SOAR, serveur de l'écoute interne
         source: certs
@@ -621,7 +621,7 @@ services:
   # l'alerte. Réseau interne : aucune sortie vers Internet, aucun port publié.
   siem-ai:
     build:
-      context: ./ai
+      context: ../ai
       target: runtime
     image: aegis/ai:${AEGIS_TAG:-dev}
     profiles: [ai]
@@ -730,7 +730,7 @@ services:
     environment:
       - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD}
     volumes:
-      - ./dashboards/saved-objects:/saved-objects:ro
+      - ../dashboards/saved-objects:/saved-objects:ro
     mem_limit: 64m
     networks: [siem]
     depends_on:
@@ -750,8 +750,8 @@ services:
       - --storage.tsdb.retention.time=7d
       - --storage.tsdb.retention.size=1GB
     volumes:
-      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./config/prometheus/rules:/etc/prometheus/rules:ro
+      - ../config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../config/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
     mem_limit: 256m
     ports:
@@ -783,8 +783,8 @@ services:
     secrets:
       - grafana_admin_password
     volumes:
-      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ../config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../config/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     depends_on:
       prometheus:
@@ -806,9 +806,9 @@ services:
   # ---------------------------------------------------------------------------
   victim-linux:
     build:
-      context: ./lab/victim-linux
+      context: ../lab/victim-linux
       additional_contexts:
-        engine: ./engine        # sources Rust de lab-agent (compilé dans l'image)
+        engine: ../engine        # sources Rust de lab-agent (compilé dans l'image)
     image: aegis/victim-linux:${AEGIS_TAG:-dev}
     hostname: victim-linux
     # lab-agent pose la quarantaine nftables, dans l'espace réseau de la victime seulement
@@ -843,8 +843,8 @@ services:
     image: nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
     network_mode: "service:victim-linux"
     volumes:
-      - ./lab/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./lab/nginx/html:/usr/share/nginx/html:ro
+      - ../lab/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../lab/nginx/html:/usr/share/nginx/html:ro
     mem_limit: 64m
     depends_on:
       victim-linux:
@@ -855,7 +855,7 @@ services:
     logging: *default-logging
 
   lab-firewall:
-    build: ./lab/firewall
+    build: ../lab/firewall
     image: aegis/firewall:${AEGIS_TAG:-dev}
     network_mode: "service:victim-linux"
     cap_add: [NET_ADMIN]          # nftables + NFLOG, dans l'espace réseau de la victime seulement
@@ -871,7 +871,7 @@ services:
     logging: *default-logging
 
   suricata:
-    build: ./collectors/suricata
+    build: ../collectors/suricata
     image: aegis/suricata:${AEGIS_TAG:-dev}
     network_mode: "service:victim-linux"
     cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
@@ -889,7 +889,7 @@ services:
     logging: *default-logging
 
   attacker:
-    build: ./lab/attacker
+    build: ../lab/attacker
     image: aegis/attacker:${AEGIS_TAG:-dev}
     hostname: attacker
     labels:
@@ -959,7 +959,7 @@ secrets:
   # Comptes nominatifs du SIEM (lot 4) : fichier hors git, géré par « siemctl user »,
   # créé vide par scripts/init_env.ps1. Relu par siem-soar quand il change.
   siem_users:
-    file: ./secrets/siem-users.yml
+    file: ../secrets/siem-users.yml
   grafana_admin_password:     # lot 13a, profil observability
     environment: GRAFANA_ADMIN_PASSWORD
   # Plan de contrôle (lot 6)

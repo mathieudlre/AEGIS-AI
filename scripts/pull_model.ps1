@@ -10,7 +10,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')
 if (-not $Model) { try { $Model = Get-SiemEnvValue 'AI_LLM_MODEL' } catch { $Model = '' } }
 if (-not $Model) { $Model = 'qwen3:4b' }
-$image = (Select-String -Path docker-compose.yml -Pattern '^\s+image: (ollama/ollama:\S+)').Matches[0].Groups[1].Value
+$image = (Select-String -Path deploy/docker-compose.yml -Pattern '^\s+image: (ollama/ollama:\S+)').Matches[0].Groups[1].Value
 Write-Host "Téléchargement de $Model avec $image (volume aegis_ollama-models)"
 docker volume create aegis_ollama-models | Out-Null
 $script = "ollama serve >/dev/null 2>&1 & sleep 3; ollama pull '$Model' && ollama show '$Model' && ollama list"

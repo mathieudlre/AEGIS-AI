@@ -41,7 +41,7 @@ SOAR action records stay in OpenSearch for the MVP, with tenant scope.
 ## Events
 Events follow [ECS 8.17](../adr/006.md). The server sets tenant, connector, ingestion time and [event identity](../adr/012.md). Submitted values for these fields are overwritten.
 
-`contracts/event.schema.json` and `labs/fixtures/events.json` describe the superseded starter schema. They are not the target contract and are replaced in AEGIS-007.
+`contracts/event.schema.json` and `lab/fixtures/events.json` describe the superseded starter schema. They are not the target contract and are replaced in AEGIS-007.
 
 Remove credentials and tokens at ingestion. Keep account names and addresses, because correlation needs them. Pseudonymize them before any external provider.
 

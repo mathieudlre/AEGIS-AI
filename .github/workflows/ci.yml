@@ -61,7 +61,7 @@ jobs:
         working-directory: engine
     services:
       postgres:
-        # Same digest as docker-compose.yml, checked by the compose job
+        # Same digest as deploy/docker-compose.yml, checked by the compose job
         image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_PASSWORD: ci-test-only
@@ -160,7 +160,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The version comes from docker-compose.yml, so CI tests what is deployed
+      # The version comes from deploy/docker-compose.yml, so CI tests what is deployed
       - name: Read the deployed Vector image
         run: |
           image=$(docker compose --env-file .env.example config --images | grep '^timberio/vector:')
@@ -219,13 +219,13 @@ jobs:
           docker compose --env-file .env.example config --quiet
           docker compose --env-file .env.example --profile ai --profile observability config --quiet
           AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
-            docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.ai-remote.yml --profile ai config --quiet
+            docker compose --env-file .env.example -f deploy/docker-compose.yml -f deploy/docker-compose.ai-remote.yml --profile ai config --quiet
       - name: No name, volume, image or port is shared with the original SIEM stack
         shell: bash # pipefail: a failed "config" must fail the step
         run: |
           docker compose --env-file .env.example --profile '*' config --format json | python3 -I scripts/ci/check_compose.py
           AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
-            docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.ai-remote.yml --profile '*' config --format json |
+            docker compose --env-file .env.example -f deploy/docker-compose.yml -f deploy/docker-compose.ai-remote.yml --profile '*' config --format json |
             python3 -I scripts/ci/check_compose.py
       - name: CI and Compose use the same PostgreSQL image
         run: |

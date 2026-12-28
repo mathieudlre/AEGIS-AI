@@ -1,8 +1,8 @@
 # Configuration d'OpenSearch (phase 7) : certificats de la CA du lab (certs-init)
 # à la place des certificats de démo. La configuration de démo est désactivée
-# (DISABLE_INSTALL_DEMO_CONFIG=true dans docker-compose.yml).
+# (DISABLE_INSTALL_DEMO_CONFIG=true dans deploy/docker-compose.yml).
 # Les autres réglages (nom du cluster, mémoire, seuils disque) sont passés par
-# variables d'environnement dans docker-compose.yml.
+# variables d'environnement dans deploy/docker-compose.yml.
 network.host: 0.0.0.0
 
 # --- TLS (chemins relatifs à config/ ; volume certs, sous-dossier opensearch) ---
