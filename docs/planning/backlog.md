@@ -1,6 +1,6 @@
 # Issue backlog
 
-The owner approved this backlog on 2026-12-28 (D09). AEGIS-000 is done and AEGIS-001 is in progress. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
+The owner approved this backlog on 2026-12-28 (D09). AEGIS-000 and AEGIS-001 are done. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
 
 Rules for every issue:
 
@@ -55,7 +55,7 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Acceptance: The owner completes D09. Unresolved items are explicitly deferred.
 
 ## AEGIS-001 — Repository hygiene
-- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-000
+- Status: DONE; milestone: M1; dependencies: AEGIS-000
 - Scope: Move the starter kit to the repository root, extend Claude Code permission rules to PowerShell and nested secret paths, correct `.gitignore` and `.env.example`, align agent definitions with the Rust stack.
 - Acceptance: The repository is confirmed private before any push. Secret scans of the tree and history are clean. Each permission rule is tested. The Haiku and Opus delegation setup is unchanged.
 
@@ -175,8 +175,8 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 
 ## AEGIS-021 — Publication review
 - Status: TODO; milestone: M5; dependencies: AEGIS-020
-- Scope: Choose the license. Review secrets, history, attribution, dependencies, naming and remaining French text.
-- Acceptance: The owner approves license and publication. Notices match shipped content. Code and documentation are in English.
+- Scope: Choose the license. Review secrets, history, attribution, dependencies, naming and remaining French text. Review Git history for personal data, including commit author and committer email addresses.
+- Acceptance: The owner approves license and publication. Notices match shipped content. Code and documentation are in English. The owner decides how to handle personal data in Git history before the repository becomes public. Any history rewrite needs separate approval.
 
 ## AEGIS-024 — Professional interface redesign
 - Status: TODO; milestone: M6; dependencies: AEGIS-020
