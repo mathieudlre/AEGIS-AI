@@ -1,0 +1,66 @@
+# Test overlay, used only by scripts/ci/integration.sh in a disposable project.
+# No port is published and no network has an outside route.
+services:
+  opensearch: { ports: !reset [] }
+  nats: { ports: !reset [] }
+  vector: { ports: !reset [] }
+  siem-engine: { ports: !reset [] }
+  siem-notify: { ports: !reset [] }
+  siem-api: { ports: !reset [] }
+  prometheus: { ports: !reset [] }
+
+  # Runs the Python tests next to the services
+  runner:
+    image: ${IT_PYTHON_IMAGE:?set by integration.sh}
+    profiles: [test]
+    user: ${IT_USER:?set by integration.sh}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    entrypoint: ["python", "-B", "/tests/run.py"]
+    environment:
+      - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD}
+      - OPENSEARCH_VECTOR_PASSWORD=${OPENSEARCH_VECTOR_PASSWORD}
+      - OPENSEARCH_ENGINE_PASSWORD=${OPENSEARCH_ENGINE_PASSWORD}
+      - OPENSEARCH_SOAR_PASSWORD=${OPENSEARCH_SOAR_PASSWORD}
+      - OPENSEARCH_API_PASSWORD=${OPENSEARCH_API_PASSWORD}
+      - OPENSEARCH_AI_PASSWORD=${OPENSEARCH_AI_PASSWORD}
+      - OPENSEARCH_DASHBOARDS_PASSWORD=${OPENSEARCH_DASHBOARDS_PASSWORD}
+    volumes:
+      - ../tests/integration:/tests:ro
+      - ../dashboards:/dashboards:ro
+      - ${IT_DIR:?set by integration.sh}/data:/data
+      - type: volume
+        source: certs
+        target: /ca
+        read_only: true
+        volume: { subpath: public }
+    mem_limit: 128m
+    networks: [siem]
+
+  # Creates the test accounts before the first start
+  siemctl:
+    build:
+      context: ../engine
+      args:
+        BIN: siemctl
+    image: aegis/siemctl:${AEGIS_TAG:-dev}
+    profiles: [test]
+    user: ${IT_USER}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    network_mode: none
+    environment:
+      - SIEM_USERS_FILE=/users.yml
+      - SIEM_NEW_PASSWORD=${IT_USER_PASSWORD:?set by integration.sh}
+    volumes:
+      - ${IT_DIR}/users.yml:/users.yml
+    mem_limit: 64m
+
+networks:
+  siem:
+    internal: true
+
+secrets:
+  siem_users:
+    file: ${IT_DIR}/users.yml

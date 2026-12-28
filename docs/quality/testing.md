@@ -16,6 +16,22 @@ Existing SIEM tests are the regression baseline. AEGIS adds isolation, rebuild a
 ## PostgreSQL tests
 Without `SIEM_TEST_DATABASE_URL`, 14 `siem-api` tests return early and Cargo still reports them as passed. `scripts/ci/check_postgres_tests.sh` runs each one alone and requires the server log to show one database created and dropped. Add any new database test to `scripts/ci/postgres_tests.txt`; the script fails if the list and the source differ.
 
+## Integration suite
+`bash scripts/ci/integration.sh WORK_ROOT` starts the core profile in a disposable Compose project named `aegis-it-<time>-<random>`, tests it and removes it. `WORK_ROOT` must be outside the repository. It needs Docker, Python and about 4.5 GiB of free memory. It is not part of CI yet.
+
+- The overlay `tests/integration/compose.test.yml` publishes no port and makes every network internal, so the stack cannot reach the Internet.
+- Credentials are random for each run and deleted at the end. Real keys in the calling shell are ignored.
+- The Python tests run in a container next to the services. A run with no test, or with a skipped test, fails.
+- On failure, the last log lines are kept with the secrets removed. Cleanup only accepts a project named `aegis-it-*`, and the original SIEM containers are compared before and after.
+
+| Module | Checks |
+|---|---|
+| `test_core.py` | Exact services, health, consumers, API authentication, no route to the outside |
+| `test_init.py` | Accounts, demo passwords, permissions, templates, retention, snapshots, streams |
+| `test_rerun.py` | Same definitions and no lost event after the scripts run again |
+
+The script also checks that the certificates survive a second run, that a missing or wrong password stops the initialization, and that every service stops without being killed.
+
 ## Cross-tenant matrix
 Two tenants contain the same usernames, addresses and events. Each row needs a test that fails if isolation is removed.
 

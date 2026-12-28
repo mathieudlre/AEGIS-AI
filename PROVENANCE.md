@@ -91,6 +91,7 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-004 | `engine/crates/siemctl/src/main.rs`, `engine/crates/siem-api/static/index.html`, `config/`, `dashboards/`, `scripts/add_os_user.ps1`, `scripts/lib/SiemUsers.ps1`, `scripts/pull_model.ps1` | Default ports, links, comments and volume name follow the new names |
 | AEGIS-004 | `docker-compose.yml`, `docker-compose.ai-remote.yml` | Moved to `deploy/`; relative paths start with `../`. `COMPOSE_FILE` in `.env.example`, `.github/workflows/ci.yml`, `scripts/pull_model.ps1`, `scripts/test_vector.ps1` and comments follow |
 | AEGIS-004 | `deploy/docker-compose.yml`, `.env.example` | Profiles `lab` and `observability` added; `SMTP_URL` and `AI_URL` empty by default |
+| AEGIS-004 | `deploy/docker-compose.yml` | `siem-api`, `siem-notify`, `siem-soar` and `pg-backup` run under an init process, and `pg-backup` stops on SIGTERM. Before, all four were killed after the stop delay |
 | AEGIS-004 | 18 `scripts/check_*.ps1`, `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 
 ## History rewrite
