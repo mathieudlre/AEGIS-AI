@@ -9,7 +9,7 @@ Modules are in `tests/integration/`. Steps are in `scripts/ci/integration.sh`. U
 | `check_phase0` | `test_core`; ports by `scripts/ci/check_compose.py`; Dashboards by `test_observability` | Memory use was only displayed; the suite writes it to `logs/memory.log` |
 | `check_phase1` | `test_sources` (same 10 kinds of event, exact counts) | Real SSH sessions and rsyslog: events are injected with the same formats |
 | `check_phase2` | `test_sources`, `test_engine_after`, Prometheus targets in `test_core` | None |
-| `check_phase3` | Still present, disabled | AEGIS-004, next slice: it downloads OTRF data |
+| `check_phase3` | `test_sources` (Windows, cloud, web, IDS and LSASS cases) | OTRF downloads: replaced by the synthetic `lsass_dump.json`. nmap, and the ET Open signatures of Suricata: not deterministic, the suite writes one EVE alert in the log read by Vector |
 | `check_phase4` | `test_bruteforce`, `test_sources`, `test_engine_after` | hydra and nmap: not deterministic. Port scan lines are written to the firewall log read by Vector |
 | `check_phase5` | `test_notify`, `test_observability` | Drawing of the Vega map: needs a browser; its query is tested. Discord delivery: external service; its format has Rust tests |
 | `check_phase6` | `test_soar`, step `audited` | See [response actions](#response-actions) |

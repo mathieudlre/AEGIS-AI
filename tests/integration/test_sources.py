@@ -24,6 +24,9 @@ ENCODED_POWERSHELL = "d9bda2c7-65d6-450d-bc1e-fa51f534e1cd"
 ACCOUNT_CREATED = "a83a0cc5-67ad-44b7-951d-be1dc47eef7d"
 INTEL_LOGIN = "80cf12ac-0f4c-4610-87cf-c11ada5921b7"
 INTEL_OUTBOUND = "cc4fcb0f-5d65-4937-a3b6-f492eb2141f8"
+LSASS_DUMP = "fe4d9e4c-c563-451c-82fe-4bd8032cb996"
+WEB_SCANNER = "07f5542d-0824-48a7-aeae-2cf53cb0c4cf"
+IDS_SCAN = "83ed8759-ba39-4722-906b-866a4d4055bc"
 KNOWN_BAD = "203.0.113.77"  # in the local indicator file
 
 
@@ -92,6 +95,25 @@ class Linux(unittest.TestCase):
         body = search("siem-events-system-*", {"bool": {"filter": [{"term": {"host.name": host}}, {"term": {"source.ip": "192.0.2.0/24"}}]}})
         self.assertEqual(body["hits"]["total"]["value"], 5)
 
+    def test_web_requests(self):
+        browser, scanner = "Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0", "Mozilla/5.0 (compatible; Nmap Scripting Engine; https://nmap.org/book/nse.html)"
+        requests = [("/", 200, browser), ("/admin/", 403, "curl/8.14.1"), ("/", 200, scanner), ("/?id=1%27", 200, "sqlmap/1.8.2#stable (https://sqlmap.org)")]
+        now = datetime.now(timezone.utc)
+        lines = []
+        for i, (uri, status, agent) in enumerate(requests):
+            # Same fields as the log format of lab/nginx/nginx.conf
+            entry = {
+                "time": now.isoformat(timespec="seconds"), "server_name": "it-web-01", "remote_addr": "192.0.2.80", "remote_port": str(41000 + i),
+                "method": "GET", "uri": uri, "path": uri.split("?")[0], "query": uri.partition("?")[2], "protocol": "HTTP/1.1", "status": status,
+                "bytes": 100, "referer": "", "user_agent": agent, "request_time": 0.001, "host": "it-web-01", "server_port": "80",
+            }
+            lines.append(("it-web-01", "nginx", json.dumps(entry), now))
+        alerts = new_alerts(lambda: syslog(lines), 4)
+        # Neither the browser nor the refused page alerts
+        self.assertEqual(by_rule(alerts), {WEB_SCANNER: 2})
+        found = {a["siem"]["source_event"]["user_agent"]["original"].split("/")[0] for a in alerts if a["rule"]["id"] == WEB_SCANNER}
+        self.assertEqual(found, {"Mozilla", "sqlmap"})
+
 
 class Replayed(unittest.TestCase):
     """The same known bad address attacks Windows, AWS and Microsoft 365, in this order."""
@@ -129,10 +151,30 @@ class Replayed(unittest.TestCase):
         self.assertEqual(by_rule(alerts), {INBOX_RULE: 1, INTEL_LOGIN: 1})
         self.assertEqual(one(alerts, INTEL_LOGIN)["siem"]["source_event"]["event"]["module"], "o365")
 
+    def test_5_lsass_dump(self):
+        alerts = new_alerts(lambda: replay("windows", sample("windows/lsass_dump.json")), 2)
+        # The second rundll32 command is ordinary
+        self.assertEqual(by_rule(alerts), {LSASS_DUMP: 1})
+        self.assertIn("MiniDump", one(alerts, LSASS_DUMP)["siem"]["source_event"]["process"]["command_line"])
 
-class Firewall(unittest.TestCase):
+
+class Network(unittest.TestCase):
+    """Vector reads the log files of the lab firewall and of Suricata. Neither is started."""
+
+    def test_intrusion_detection(self):
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f+0000")
+        flow = {"timestamp": now, "host": "victim-linux", "in_iface": "eth0", "src_ip": "192.0.2.62", "src_port": 42000, "dest_ip": "192.0.2.61", "dest_port": 80, "proto": "TCP"}
+        lines = [
+            {"timestamp": now, "event_type": "stats", "stats": {"uptime": 1}},  # dropped by Vector
+            {**flow, "event_type": "flow", "flow": {"bytes_toserver": 60, "bytes_toclient": 40, "pkts_toserver": 1, "pkts_toclient": 1, "state": "closed", "reason": "timeout"}},
+            {**flow, "event_type": "alert", "alert": {"action": "allowed", "signature_id": 2009358, "signature": "ET SCAN Nmap Scripting Engine User-Agent Detected (Nmap Scripting Engine)", "category": "Web Application Attack", "severity": 1}},
+        ]
+        text = "".join(json.dumps(line) + "\n" for line in lines)
+        alerts = new_alerts(lambda: pathlib.Path("/logs/suricata/eve.json").write_text(text, encoding="utf-8"), 2)
+        self.assertEqual(by_rule(alerts), {IDS_SCAN: 1})
+        self.assertEqual(one(alerts, IDS_SCAN)["siem"]["source_event"]["rule"]["id"], "2009358")
+
     def test_port_scan(self):
-        # Vector reads the log files of the lab firewall. The firewall itself is not started.
         alerts = new_alerts(lambda: pathlib.Path("/logs/firewall/it.json").write_text(self.lines(), encoding="utf-8"), 25)
         self.assertEqual(by_rule(alerts), {PORT_SCAN: 1})
         correlation = one(alerts, PORT_SCAN)["siem"]["correlation"]
@@ -165,7 +207,7 @@ class Summary(unittest.TestCase):
 
         total = streams()["EVENTS"]["state"]["messages"]
         wait_until(f"{total} stored events", lambda: sum(stored().values()) == total)
-        self.assertEqual(set(stored()), {"system", "auditd", "windows", "aws", "o365", "firewall"})
+        self.assertEqual(set(stored()), {"system", "auditd", "windows", "aws", "o365", "firewall", "nginx", "suricata"})
 
     def test_alert_ids_are_unique(self):
         body = search("siem-alerts-*", {"match_all": {}}, aggs={"d": {"terms": {"field": "event.id", "min_doc_count": 2}}})
