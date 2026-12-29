@@ -40,7 +40,12 @@ services:
       - &tests ../tests/integration:/tests:ro
       - &samples ../tests/samples:/samples:ro
       - ../dashboards:/dashboards:ro
-      - &data "${IT_DIR:?set by integration.sh}/data:/data:ro"
+      - &data
+        type: bind
+        source: ${IT_DIR:?set by integration.sh}/data
+        target: /data
+        read_only: true
+        bind: { create_host_path: true }
       - ${IT_DIR}/data/reference.json:/data/reference.json
       - &ca
         type: volume
