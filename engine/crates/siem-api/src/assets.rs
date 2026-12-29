@@ -14,7 +14,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use std::collections::HashSet;
 
 use crate::web::{AppState, db_error, require};
@@ -156,7 +156,7 @@ impl Inventory {
 
 /// `GET /api/assets` : inventaire et alertes ouvertes par actif
 pub async fn list(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/assets").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/assets").await {
         return r;
     }
     let open = match crate::priority::ranked(&st.db, &st.assets, 500).await {

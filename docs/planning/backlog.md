@@ -86,9 +86,10 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Evidence from AEGIS-004: the engine derives the alert ID from the rule and the NATS stream sequence (`siem.source_event_id` stores that sequence). `tests/integration/test_bruteforce.py` checks that OpenSearch, the API and the incident use the same alert IDs; it does not recreate NATS.
 
 ## AEGIS-006 — Tenant model and identities
-- Status: TODO; milestone: M2; dependencies: AEGIS-005
+- Status: IN PROGRESS (lot A in review; lots B and C not started); milestone: M2; dependencies: AEGIS-005
 - Scope: Add tenants, users, memberships, connectors and permissions. Move Argon2id accounts to PostgreSQL. Add composite keys and forced row-level security.
 - Acceptance: Cross-tenant reads and writes fail in the database, even when the application filter is omitted. The application role cannot bypass row-level security. Existing password hashes still verify.
+- Lots: A, accounts in PostgreSQL ([guide](../engineering/identity-006.md)); B, `tenant_id` and composite keys; C, backup role and forced row-level security. The cross-tenant acceptance criteria are met only after lot C.
 - Security findings: S2
 
 ## AEGIS-007 — Tenant-aware ingestion and storage

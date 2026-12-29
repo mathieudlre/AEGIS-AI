@@ -39,8 +39,16 @@ IT_USER=$(id -u):$(id -g)
 IT_USER_PASSWORD=$(random 24)
 IT_PYTHON_IMAGE=$(sed -nE 's/^FROM (python:[^ ]+@sha256:[0-9a-f]{64}) AS base$/\1/p' ai/Dockerfile)
 X
+# Former users file, imported once: legacy roles, and a token known only by its digest
+echo 'users:' > "$W/users.yml"
+for name in responder admin; do
+  token=siem_$(random 32)
+  echo "$token" > "$W/data/$name.token"
+  printf '  - name: it-%s\n    role: %s\n    api_token_sha256: "%s"\n' \
+    "$name" "$name" "$(printf %s "$token" | sha256sum | cut -d ' ' -f 1)" >> "$W/users.yml"
+done
+unset token
 # Readable by the API user in its container; the parent folder is private
-echo 'users: []' > "$W/users.yml"
 chmod 644 "$W/users.yml"
 
 compose() {
@@ -97,12 +105,20 @@ isolated() {
     compose --profile '*' config --format json | "$python" -I "$here/check_compose.py" integration "$W" &&
     compose --profile lab config --format json | "$python" -I "$here/check_compose.py" lab-network
 }
-# One account per role, and a second analyst
+# Accounts live in PostgreSQL (AEGIS-006). The first command also starts the
+# database and applies the migrations. Former roles come from the import, which
+# must refuse to run twice; the others from the administration command.
 add_accounts() {
-  local name
-  for name in viewer analyst analyst2 responder admin; do
-    compose run --rm -T --no-deps siemctl user add "it-$name" --role "${name%2}" > "$W/data/$name.token" || return 1
+  local name password
+  password=$(sed -n 's/^IT_USER_PASSWORD=//p' "$W/private/env")
+  compose run --rm -T --quiet-pull siem-account-import || return 1
+  refused 'already exist' compose run --rm -T --no-deps siem-account-import || return 1
+  for name in viewer analyst analyst2; do
+    compose run --rm -T --no-deps siem-account add "it-$name" "${name%2}" --token \
+      <<< "$password" > "$W/data/$name.token" || return 1
   done
+  # Safe to run again on an existing volume
+  compose exec -T postgres sh /docker-entrypoint-initdb.d/01-comptes.sh --identity-only
 }
 record_state() {
   compose ps -a --format json > "$W/data/ps.json"
@@ -166,9 +182,21 @@ engine_permissions() {
     denied 'DELETE FROM engine_collision WHERE false' siem_engine &&
     denied 'DELETE FROM engine_checkpoint WHERE false' siem_engine
 }
+# siem_api reads accounts and cannot change them; siem_identity sees nothing else
+identity_permissions() {
+  [ "$(sql siem_identity siem 'SELECT count(*) FROM membership')" -ge 5 ] &&
+    denied 'UPDATE membership SET roles=roles WHERE false' &&
+    denied 'UPDATE app_user SET disabled_at=NULL WHERE false' &&
+    denied 'INSERT INTO api_token SELECT * FROM api_token WHERE false' &&
+    denied 'SELECT actor FROM audit_log LIMIT 0' siem_identity &&
+    denied 'SELECT alert_id FROM alert_state LIMIT 0' siem_identity &&
+    denied 'UPDATE app_user SET platform_admin=true WHERE false' siem_identity &&
+    denied 'DELETE FROM app_user WHERE false' siem_identity &&
+    denied 'CREATE TABLE identity_intruder (x int)' siem_identity
+}
 append_only() {
   [ "$(sql siem_engine siem 'SELECT count(*) FROM engine_receipt')" -ge 23 ] &&
-    engine_permissions &&
+    engine_permissions && identity_permissions &&
     denied "UPDATE audit_log SET actor = 'x'" && denied 'DELETE FROM audit_log' && denied 'DELETE FROM alert_state' &&
     denied 'CREATE TABLE intruder (x int)' && denied "UPDATE evidence SET sha256 = repeat('0', 64)" &&
     denied 'DELETE FROM incident_event' && denied 'DELETE FROM evidence'

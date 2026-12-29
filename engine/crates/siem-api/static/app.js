@@ -2,11 +2,11 @@
 // des logs, donc potentiellement de l'attaquant) passent par textContent : jamais
 // d'interprétation HTML. Aucun script en ligne : la CSP l'interdit.
 'use strict';
-let me = { role: 'viewer', name: '' };
-const canTriage = () => ['analyst', 'responder', 'admin'].includes(me.role);
-const canDecide = () => ['responder', 'admin'].includes(me.role);
+let me = { roles: [], permissions: [], name: '' };
+const canTriage = () => me.permissions.includes('triage');
+const canDecide = () => me.permissions.includes('action.decide');
 const $ = (id) => document.getElementById(id);
-const ROLE = { viewer: 'Lecture', analyst: 'Analyste', responder: 'Réponse', admin: 'Administration' };
+const ROLE = { viewer: 'Lecture', analyst: 'Analyste', reviewer: 'Validation', tenant_admin: 'Administration', auditor: 'Audit' };
 const STATUS = {
   new: 'nouvelle', acknowledged: 'prise en compte', in_progress: 'en cours', closed: 'close',
   open: 'ouvert', triage: 'triage', investigating: 'investigation', containment: 'confinement',
@@ -668,7 +668,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('hashchange', () => show(location.hash.slice(1)));
   try { me = await api('/api/whoami'); } catch (e) { return; }
   $('who').textContent = me.name;
-  $('role').textContent = ROLE[me.role] || me.role;
+  $('role').textContent = me.roles.map((r) => ROLE[r] || r).join(', ');
   $('avatar').textContent = (me.name || '?').slice(0, 2);
   wireLive();
   show(location.hash.slice(1));

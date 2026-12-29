@@ -15,6 +15,7 @@ use base64::engine::general_purpose::STANDARD;
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+pub mod access;
 #[cfg(feature = "users")]
 pub mod gate;
 #[cfg(feature = "nats")]

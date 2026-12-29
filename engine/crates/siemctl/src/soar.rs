@@ -1,6 +1,6 @@
 //! `siemctl soar` : validation des actions de réponse en ligne de commande.
 //! Authentification par le jeton d'API PERSONNEL (SIEM_API_TOKEN, créé par
-//! « siemctl user add ») : chaque décision est signée par ce compte et inscrite au
+//! « siem-api account token ») : chaque décision est signée par ce compte et inscrite au
 //! journal d'audit en base par siem-api, qui transmet au SOAR (ADR-0005, ADR-0008).
 
 use anyhow::{Context, Result, bail};

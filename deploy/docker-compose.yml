@@ -483,6 +483,7 @@ services:
       - pg_migrate_password
       - pg_engine_password
       - pg_api_password
+      - pg_identity_password             # only to create the role
     volumes:
       - pg-data:/var/lib/postgresql/data
       - pg-backups:/backups:ro           # lecture des sauvegardes pour pg_restore
@@ -553,6 +554,52 @@ services:
     restart: "no"
     logging: *default-logging
 
+  # Account administration (AEGIS-006), never started by "up":
+  #   docker compose run --rm siem-account add alice analyst,reviewer --token
+  # siem_identity only writes accounts, memberships and tokens.
+  siem-account:
+    image: aegis/api:${AEGIS_TAG:-dev}
+    <<: *hardened
+    profiles: [accounts]
+    entrypoint: ["/usr/local/bin/app", "account"]
+    command: ["list"]
+    environment:
+      - PG_HOST=postgres
+      - PG_IDENTITY_USER=siem_identity
+      - PG_IDENTITY_PASSWORD_FILE=/run/secrets/pg_identity_password
+    secrets:
+      - pg_identity_password
+    mem_limit: 64m
+    networks: [siem-control]
+    depends_on:
+      siem-api-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    logging: { driver: none }     # a new token goes to the terminal, never to a log file
+
+  # One-time import of the former users file, with its hashes unchanged. It refuses
+  # to overwrite an account. Only needed when upgrading (identity-006.md).
+  siem-account-import:
+    image: aegis/api:${AEGIS_TAG:-dev}
+    <<: *hardened
+    profiles: [accounts]
+    entrypoint: ["/usr/local/bin/app", "import-accounts"]
+    environment:
+      - PG_HOST=postgres
+      - PG_MIGRATE_USER=siem_migrate
+      - PG_MIGRATE_PASSWORD_FILE=/run/secrets/pg_migrate_password
+      - SIEM_USERS_FILE=/run/secrets/siem_users
+    secrets:
+      - pg_migrate_password
+      - siem_users
+    mem_limit: 64m
+    networks: [siem-control]
+    depends_on:
+      siem-api-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    logging: *default-logging
+
   siem-api:
     image: aegis/api:${AEGIS_TAG:-dev}
     <<: *hardened
@@ -571,7 +618,6 @@ services:
       - NATS_CA_FILE=/etc/siem/tls/ca.crt
       - NATS_CERT_FILE=/etc/siem/tls/client.crt
       - NATS_KEY_FILE=/etc/siem/tls/client.key
-      - SIEM_USERS_FILE=/run/secrets/siem_users   # comptes nominatifs (ADR-0006)
       # TLS mutuel interne (lot 6b) : client de l'API du SOAR, écoute pour le SOAR
       - API_TLS_DIR=/etc/siem/tls
       - SOAR_URL=https://siem-soar:9102
@@ -589,7 +635,6 @@ services:
       - pg_api_password
       - opensearch_api_password
       - nats_api_password
-      - siem_users
     volumes:
       - ../config/incidents:/etc/siem/incidents:ro
       - ../config/assets:/etc/siem/assets:ro
@@ -967,8 +1012,7 @@ secrets:
     environment: NATS_SOAR_PASSWORD
   lab_agent_token:
     environment: LAB_AGENT_TOKEN
-  # Comptes nominatifs du SIEM (lot 4) : fichier hors git, géré par « siemctl user »,
-  # créé vide par scripts/init_env.ps1. Relu par siem-soar quand il change.
+  # Former users file, outside git. Only read by the one-time siem-account-import.
   siem_users:
     file: ../secrets/siem-users.yml
   grafana_admin_password:     # lot 13a, profil observability
@@ -982,6 +1026,8 @@ secrets:
     environment: PG_ENGINE_PASSWORD
   pg_api_password:
     environment: PG_API_PASSWORD
+  pg_identity_password:
+    environment: PG_IDENTITY_PASSWORD
   opensearch_api_password:
     environment: OPENSEARCH_API_PASSWORD
   nats_ai_password:

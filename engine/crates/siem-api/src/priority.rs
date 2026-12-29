@@ -21,7 +21,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use sqlx::{PgPool, Row};
 
 use crate::assets::{Asset, Inventory};
@@ -137,7 +137,7 @@ pub async fn list(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/alerts/priority").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/alerts/priority").await {
         return r;
     }
     match ranked(&st.db, &st.assets, p.limit.unwrap_or(50).clamp(1, 200)).await {

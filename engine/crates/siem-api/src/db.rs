@@ -364,6 +364,29 @@ pub mod tests {
     //! un PostgreSQL de service (job « api-db »).
     use super::*;
 
+    /// Creates the roles that the migrations grant rights to, as `01-comptes.sh`
+    /// does; `siem_api` last, because its presence makes the migrations require the
+    /// others. Call it before `TestDb::new`. They stay on the disposable test server:
+    /// other tests may hold grants to them. False without a test database.
+    pub async fn service_roles() -> bool {
+        let Ok(admin) = std::env::var("SIEM_TEST_DATABASE_URL") else {
+            return false;
+        };
+        let root = connect(&admin).await.expect("PostgreSQL de test");
+        for role in ["siem_engine", "siem_identity", "siem_api"] {
+            let sql = format!(
+                "DO $$ BEGIN CREATE ROLE {role} NOLOGIN; \
+                 EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .execute(&root)
+                .await
+                .unwrap();
+        }
+        root.close().await;
+        true
+    }
+
     pub struct TestDb {
         pub pool: PgPool,
         admin: String,
@@ -391,6 +414,16 @@ pub mod tests {
             let pool = connect(&url).await.unwrap();
             MIGRATOR.run(&pool).await.unwrap();
             Some(TestDb { pool, admin, name })
+        }
+
+        /// Same database with the rights of a service role (`service_roles` first)
+        pub async fn pool_as(&self, role: &'static str) -> PgPool {
+            let opts = (*self.pool.connect_options()).clone();
+            sqlx::postgres::PgPoolOptions::new()
+                .max_connections(2)
+                .connect_with(opts.options([("role", role)]))
+                .await
+                .unwrap()
         }
 
         pub async fn drop(self) {

@@ -30,6 +30,20 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 | Recovery time objective | 4 hours (target, not yet measured) |
 | Backups | Encrypted and off-instance; decryption keys outside the OCI VM and the Git repository; restore test mandatory before deployment |
 
+## AEGIS-006: tenants and accounts
+
+Decided on 2026-12-29.
+
+| Topic | Decision |
+|---|---|
+| Former roles | `viewer` to `viewer`; `analyst` to `analyst`; `responder` to `analyst` and `reviewer`; `admin` to `analyst`, `tenant_admin` and `auditor`. Former administrators lose approval unless `reviewer` is granted. `platform_admin` is always explicit |
+| Account administration | One-shot command with a database role limited to accounts. HTTP routes in AEGIS-009 |
+| Backups | One read-only account that reads all tenants, with rights granted table by table. The mechanism is open; `BYPASSRLS` needs explicit approval |
+| API tokens | `api_token` table; one tenant per token |
+| Platform audit chain | Deferred to AEGIS-009 |
+| Delivery | Three pull requests, in order: A, B, C |
+| Login names | Unique across the platform; one account with one or more memberships |
+
 ## Additional constraints
 
 - Pillow (AEGIS-003, 2026-12-29). The owner superseded the decision to wait and authorized a temporary exception for CVE-2026-137940 only. The CI limit is Pillow 13.0.0 through 2027-01-04 UTC, ending earlier if the audit lists a fix. No merge or branch protection change is authorized by this decision.
