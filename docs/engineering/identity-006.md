@@ -27,7 +27,7 @@ creates a second one.
 |---|---|
 | `siem_migrate` | Owns the tables; applies migrations and the one-time import |
 | `siem_api` | Reads accounts, memberships and tokens; cannot change them |
-| `siem_identity` | Creates accounts, memberships and tokens; changes passwords, roles and state. No deletion, no `platform_admin`, no access to alerts, incidents or audit |
+| `siem_identity` | Creates accounts, memberships and tokens; changes passwords, roles and state. Adds to the account trace. Cannot read password hashes, token digests or the trace. No deletion, no `platform_admin`, no access to alerts, incidents or audit |
 
 The `siem_identity` secret is mounted in the one-shot `siem-account` service, and
 in `postgres` to create the role. No permanent application service receives it.
@@ -35,21 +35,45 @@ in `postgres` to create the role. No permanent application service receives it.
 ## Account commands
 
 ```sh
-docker compose run --rm siem-account add alice analyst,reviewer --token
-docker compose run --rm siem-account password alice
-docker compose run --rm siem-account roles alice viewer
-docker compose run --rm siem-account token alice
-docker compose run --rm siem-account revoke-tokens alice
-docker compose run --rm siem-account disable alice
-docker compose run --rm siem-account enable alice
+docker compose run --rm siem-account add alice analyst,reviewer --token --by bob
+docker compose run --rm siem-account password alice --by bob
+docker compose run --rm siem-account roles alice viewer --by bob
+docker compose run --rm siem-account token alice --by bob
+docker compose run --rm siem-account revoke-tokens alice --by bob
+docker compose run --rm siem-account disable alice --by bob
+docker compose run --rm siem-account enable alice --by bob
 docker compose run --rm siem-account list
 ```
 
 The password is asked without echo, or read from the first line of standard input
 with `run -T`. It is never an argument. A new token is printed once on standard
 output; only its SHA-256 digest is stored. `token` revokes the previous one.
-These commands replace `siemctl user`. They are not yet written to the application
-audit log: platform audit is deferred to AEGIS-009.
+These commands replace `siemctl user`.
+
+## Trace of account changes
+
+Every command except `list` needs `--by OPERATOR` as its last option. The change and
+its row in `account_event` are one transaction: if the trace cannot be written, nothing
+changes. A row holds the date set by the database, the command, the account, the new
+roles for `import`, `add` and `roles`, and the operator. It never holds a password, hash,
+token or digest. `add --token` writes two rows. The import writes one row per account,
+without an operator. Refused commands leave no row. Changes made before migration
+`20261229000003` are not in the trace.
+
+To read it:
+
+```sh
+docker compose exec postgres psql -U postgres -d siem -c \
+  "SELECT e.at, e.operator, e.command, u.name, e.roles
+   FROM account_event e JOIN app_user u ON u.id = e.user_id ORDER BY e.id"
+```
+
+Limits until the platform audit of AEGIS-009:
+
+- The operator name is declared by the person running the command. It is not verified.
+- Triggers refuse updates, deletions and truncation. `siem_identity` can only add rows.
+  The table owner and the PostgreSQL administrator can still remove the triggers.
+- The trace has no hash chain. SQL run directly as `siem_identity` is not traced.
 
 ## Upgrade
 
@@ -90,16 +114,18 @@ granted. `platform_admin` is never granted by the import or by `siem-account`.
 
 ## Rollback
 
-Keep the users file until the upgrade is accepted. Changes made with
+Export `account_event` first if you need it: the rollback deletes the trace. Keep the
+users file until the upgrade is accepted. Changes made with
 `siem-account` are not written back to it. Stop `siem-api`, then run as
 `siem_migrate`, in one transaction:
 
 ```sql
-DROP TABLE api_token, membership, app_user, tenant;
+DROP TABLE account_event, api_token, membership, app_user, tenant;
 DROP FUNCTION tenant_immutable();
-DELETE FROM _sqlx_migrations WHERE version = 20261229000002;
+DROP FUNCTION account_event_append_only();
+DELETE FROM _sqlx_migrations WHERE version IN (20261229000002, 20261229000003);
 ```
 
 Then start the previous version, which reads the users file. No other table is
-changed by lot A. The in-place restore script refuses backups made before lot A,
-because the account tables would remain without their migration record.
+changed by lot A. The in-place restore script refuses backups made before
+migration `20261229000003`, because tables would remain without their migration record.

@@ -152,6 +152,15 @@ pub async fn import_users(pool: &PgPool, file: &UsersFile) -> Result<Imported> {
             .bind(&roles)
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "INSERT INTO account_event (command, tenant_id, user_id, roles) \
+             VALUES ('import', $1, $2, $3)",
+        )
+        .bind(DEFAULT_TENANT_ID)
+        .bind(id)
+        .bind(&roles)
+        .execute(&mut *tx)
+        .await?;
         out.accounts += 1;
         if let Some(sha) = &u.api_token_sha256 {
             sqlx::query(
@@ -233,6 +242,15 @@ pub(crate) mod tests {
             names(id.find("ada").await.unwrap().unwrap()),
             ["analyst", "auditor", "tenant_admin"]
         );
+        // the starting roles are traced, without an operator
+        let traced: Vec<String> = sqlx::query_scalar(
+            "SELECT e.roles FROM account_event e JOIN app_user u ON u.id = e.user_id \
+             WHERE u.name = 'rita' AND e.command = 'import' AND e.operator IS NULL",
+        )
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(traced, ["analyst", "reviewer"]);
         // the imported hash verifies: it was copied unchanged
         let h = id.password_hash("ana").await.unwrap();
         assert!(siem_auth::users::verify_password(h.as_deref(), PW));

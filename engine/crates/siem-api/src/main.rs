@@ -109,14 +109,14 @@ async fn main() -> Result<()> {
         Some("account") => {
             // Parsed first: a wrong command never opens a connection
             let args: Vec<String> = std::env::args().skip(2).collect();
-            let command = accounts::Command::parse(&args)?;
-            let password = match command.needs_password() {
+            let request = accounts::Request::parse(&args)?;
+            let password = match request.command.needs_password() {
                 true => Some(accounts::read_password()?),
                 false => None,
             };
             let opts = pg_options("PG_IDENTITY_USER", "siem_identity", "PG_IDENTITY_PASSWORD")?;
             let pool = db::connect_with(opts).await?;
-            let out = accounts::run(&pool, command, password.as_deref()).await?;
+            let out = accounts::run(&pool, request, password.as_deref()).await?;
             eprintln!("{}", out.message);
             if let Some(t) = out.token {
                 println!("{t}");
