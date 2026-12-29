@@ -7,6 +7,8 @@
 
 pub mod alert;
 pub mod event;
+pub mod identity;
+pub use identity::{DEFAULT_TENANT_ID, EventIdentity};
 pub mod level;
 
 pub use alert::{

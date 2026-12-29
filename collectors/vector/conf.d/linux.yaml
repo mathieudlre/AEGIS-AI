@@ -212,6 +212,12 @@ transforms:
       }
       # Brut tel que reçu (lot 5) : borné et haché dans event_finalize
       .event.original = original
+      # Sans heure fournie, @timestamp contient déjà l’heure de réception.
+      # auditd est assemblé plus loin, le temps et la séquence sont dans le brut.
+      if app != "audit-log" {
+        .siem.syslog_timestamp_present = is_timestamp(raw.timestamp)
+        .identity_digest = sha2(encode_json(["syslog", raw.hostname, ."@timestamp", app, raw.procid, raw.msgid, raw.facility, raw.severity, original]), variant: "SHA-256")
+      }
 
   # ---------------------------------------------------------------------------
   # 2. Aiguillage : les enregistrements auditd doivent d'abord être regroupés
@@ -230,7 +236,7 @@ transforms:
   auditd_reduce:
     type: reduce
     inputs: [linux_route.auditd]
-    group_by: [audit_seq]
+    group_by: [audit_seq, host.name]
     expire_after_ms: 1500
     flush_period_ms: 500
     merge_strategies:
@@ -349,6 +355,7 @@ transforms:
         .event.action = downcase(string(types[0]) ?? "unknown")
       }
 
+      .identity_digest = sha2(encode_json(["auditd", .host.name, .event.original]), variant: "SHA-256")
       # Nettoyage des champs temporaires et des "_end" ajoutés par reduce
       del(.event.ingested_end)
       . = filter(.) -> |key, _value| { !starts_with(key, "audit_") && !ends_with(key, "_end") }

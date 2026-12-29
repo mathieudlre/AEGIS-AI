@@ -64,6 +64,20 @@ groups:
           summary: "Latence de détection p95 : {{ $value | humanizeDuration }}"
           description: "95 % des événements sont analysés plus de 2 minutes après leur horodatage."
 
+      - alert: SiemCollisionIdentite
+        expr: sum(increase(siem_identity_collisions_total[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Identité source réutilisée avec un contenu différent"
+
+      - alert: SiemAlerteRejetee
+        expr: sum(increase(siem_alerts_rejected_total[10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Alerte refusée par OpenSearch et envoyée dans dlq.alerts"
+
       - alert: SiemEcritureDesAlertesEnEchec
         expr: sum by (output) (increase(siem_output_errors_total[10m])) > 0
         labels:

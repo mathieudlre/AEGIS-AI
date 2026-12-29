@@ -47,8 +47,6 @@ pub struct Pipeline {
     watermark: Option<DateTime<Utc>>,
     /// Séquence du dernier événement pris en compte
     last_seq: u64,
-    /// Événements déjà comptés avant le redémarrage (instantané rechargé)
-    restored_seq: u64,
     /// Avertissements ATT&CK déjà journalisés (un seul message par tag périmé)
     warned: HashSet<String>,
 }
@@ -157,7 +155,6 @@ impl Pipeline {
             intel_budget: cfg.intel_budget,
             watermark: None,
             last_seq: 0,
-            restored_seq: 0,
             warned: HashSet::new(),
         })
     }
@@ -201,6 +198,7 @@ impl Pipeline {
             schema_version: SCHEMA_VERSION,
             last_seq: self.last_seq,
             saved_at: Some(Utc::now()),
+            watermark: self.watermark,
             correlation: self.correlator.snapshot(),
             risk: self.rba.as_ref().map(|r| r.snapshot()).unwrap_or_default(),
             statistics: self.stats.snapshot(),
@@ -210,8 +208,8 @@ impl Pipeline {
     /// Reprise d'un instantané au démarrage. Renvoie (groupes repris, abandonnés,
     /// entités reprises).
     pub fn restore(&mut self, snap: EngineSnapshot) -> (usize, usize, usize) {
-        self.restored_seq = snap.last_seq;
         self.last_seq = snap.last_seq;
+        self.watermark = snap.watermark;
         let (kept, dropped) = self.correlator.restore(snap.correlation);
         let entities = self.rba.as_mut().map_or(0, |r| r.restore(snap.risk));
         let (stat_kept, stat_dropped) = self.stats.restore(snap.statistics);
@@ -235,8 +233,7 @@ impl Pipeline {
         }
     }
 
-    /// Lot renvoyé en file (alertes non livrées) : l'état revient au point de
-    /// reprise, pour que ses événements ne soient pas comptés deux fois.
+    /// Annulation locale avant arrêt si la validation PostgreSQL échoue.
     pub fn rollback(&mut self, cp: PipelineCheckpoint) {
         self.correlator.rollback(cp.correlation);
         self.stats = cp.stats;
@@ -251,7 +248,13 @@ impl Pipeline {
     }
 
     /// Étapes 1 à 4 (synchrones) : renvoie les alertes brutes de l'événement.
-    pub fn analyze(&mut self, raw: &mut Value, seq: u64, now: DateTime<Utc>) -> Vec<Alert> {
+    pub fn analyze(
+        &mut self,
+        raw: &mut Value,
+        source_id: &str,
+        seq: u64,
+        now: DateTime<Utc>,
+    ) -> Vec<Alert> {
         // 1. Threat intel hors ligne, AVANT Sigma (les règles TI en dépendent)
         self.intel.annotate_event(raw);
         let event = EcsEvent::from_value(raw).unwrap_or_default();
@@ -263,35 +266,25 @@ impl Pipeline {
         let matches = self.detector.detect(raw);
         histogram!(DETECTION_DURATION).record(started.elapsed().as_secs_f64());
 
-        // 3. Corrélation ; un événement déjà compté avant le redémarrage (séquence
-        // couverte par l'instantané) ne l'est pas une seconde fois
+        // Seuls les nouveaux reçus arrivent ici, y compris après recréation du stream.
         let ids: Vec<String> = matches.iter().map(|m| m.rule_id.clone()).collect();
-        let (correlations, statistical) = if seq > 0 && seq <= self.restored_seq {
-            counter!("siem_correlation_replayed_skipped_total").increment(1);
-            (vec![], vec![])
-        } else {
-            (
-                self.correlator.process(ts, raw, &ids),
-                // 3 bis. Détections statistiques : nouveau terme, pic (lot 10)
-                self.stats.process(ts, raw, &ids),
-            )
-        };
-        self.last_seq = self.last_seq.max(seq);
+        let correlations = self.correlator.process(ts, raw, &ids);
+        let statistical = self.stats.process(ts, raw, &ids);
+        self.last_seq = seq;
 
         // 4. Alertes
-        let source_id = seq.to_string();
         let mut alerts: Vec<Alert> = matches
             .iter()
             .filter(|m| !self.correlator.is_silent(&m.rule_id) && !self.stats.is_silent(&m.rule_id))
-            .map(|m| Alert::from_match(m, &event, raw, &source_id, now))
+            .map(|m| Alert::from_match(m, &event, raw, source_id, now))
             .collect();
         alerts.extend(
             correlations
                 .iter()
-                .map(|c| Alert::from_correlation(c, &event, raw, &source_id, now)),
+                .map(|c| Alert::from_correlation(c, &event, raw, source_id, now)),
         );
         alerts.extend(statistical.iter().map(|c| {
-            let mut a = Alert::from_correlation(c, &event, raw, &source_id, now);
+            let mut a = Alert::from_correlation(c, &event, raw, source_id, now);
             a.rule.ruleset = "statistical".into();
             a
         }));
@@ -540,13 +533,44 @@ mod tests {
         }));
     }
 
-    /// Lot renvoyé en file : la corrélation revient au point de reprise
+    #[tokio::test]
+    async fn sigma_identity_survives_stream_recreation() {
+        let now = Utc::now();
+        let detect = |original: &str, seq, time| {
+            let mut pipeline = Pipeline::load(&config(None, 300)).unwrap();
+            let mut raw = json!({
+                "event": {"module":"auditd", "category":["process"], "type":["start"], "original":original},
+                "host":{"os":{"type":"linux"}},
+                "process":{"executable":"/bin/cat","command_line":"cat /etc/shadow"}
+            });
+            let id = siem_core::EventIdentity::derive(
+                siem_core::DEFAULT_TENANT_ID,
+                "events.auditd",
+                &raw,
+            );
+            let alert = pipeline
+                .analyze(&mut raw, &id.key, seq, time)
+                .into_iter()
+                .find(|a| a.rule.id == "9060082f-6da6-4a74-bc7e-3bb0159414c7")
+                .expect("synthetic process must trigger Sigma");
+            (alert.siem.source_event_id, alert.event.id)
+        };
+        let first = detect("audit(1:10)", 7, now);
+        let other = detect("audit(1:11)", 7, now);
+        assert_ne!(first.1, other.1, "sequence reused after rebuild");
+        assert_ne!(first.0, other.0);
+        assert_eq!(
+            first,
+            detect("audit(1:10)", 19, now + chrono::Duration::days(1))
+        );
+    }
+
     #[tokio::test]
     async fn rollback_restores_correlation_and_position() {
         let mut p = Pipeline::load(&config(None, 300)).unwrap();
         let cp = p.checkpoint();
         let mut ev = json!({"@timestamp": "2026-12-20T10:00:00Z", "event": {"category": ["authentication"], "outcome": "failure", "module": "system"}, "source": {"ip": "10.9.9.9"}, "host": {"name": "srv"}});
-        p.analyze(&mut ev, 7, Utc::now());
+        p.analyze(&mut ev, "events.system", 7, Utc::now());
         assert_eq!(p.last_seq(), 7);
         assert!(
             p.correlation_groups() > 0,
@@ -555,16 +579,31 @@ mod tests {
         p.rollback(cp);
         assert_eq!(p.last_seq(), 0);
         assert_eq!(p.correlation_groups(), 0);
-        // instantané : séquence et groupes repris, événements déjà comptés ignorés
         let mut snap = p.snapshot();
-        snap.last_seq = 10;
+        snap.last_seq = 1000;
         p.restore(snap);
-        let mut again = ev.clone();
-        p.analyze(&mut again, 9, Utc::now());
-        assert_eq!(
-            p.correlation_groups(),
-            0,
-            "événement déjà compté avant le redémarrage"
-        );
+        for seq in 1..=5 {
+            let mut raw = ev.clone();
+            raw["@timestamp"] = json!(format!("2026-12-20T10:00:0{seq}Z"));
+            raw["event"]["original"] = json!(format!("failure {seq}"));
+            let id = siem_core::EventIdentity::derive(
+                siem_core::DEFAULT_TENANT_ID,
+                "events.system",
+                &raw,
+            );
+            let alerts = p.analyze(&mut raw, &id.key, seq, Utc::now());
+            assert_eq!(
+                alerts
+                    .iter()
+                    .any(|a| a.rule.id == "16a133d2-dbfa-4fbf-bed4-6822d1da1862"),
+                seq == 5
+            );
+        }
+        assert_eq!(p.last_seq(), 5);
+        let snap = p.snapshot();
+        let mut restarted = Pipeline::load(&config(None, 300)).unwrap();
+        restarted.restore(serde_json::from_slice(&serde_json::to_vec(&snap).unwrap()).unwrap());
+        assert_eq!(restarted.watermark, p.watermark);
+        assert_eq!(restarted.correlation_groups(), p.correlation_groups());
     }
 }

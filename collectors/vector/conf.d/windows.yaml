@@ -22,6 +22,13 @@ transforms:
       del(r.source_type)
       del(r.timestamp)
       original = encode_json(r)
+      # siemctl remplace @timestamp à chaque envoi. Conserver le brut pour
+      # consultation et rétablir l’heure source pour la seule identité.
+      if exists(r.siem_replay.original_timestamp) {
+        r."@timestamp" = r.siem_replay.original_timestamp
+        del(r.siem_replay)
+      }
+      digest = sha2(encode_json(r), variant: "SHA-256")
       eid = to_int(raw.EventID) ?? 0
       channel = string(raw.Channel) ?? ""
       hostname = string(raw.Hostname) ?? ""
@@ -227,3 +234,4 @@ transforms:
       if length(ips) > 0 { .related.ip = unique(ips) }
       # Brut tel que reçu (lot 5) : borné et haché dans event_finalize
       .event.original = original
+      .identity_digest = digest

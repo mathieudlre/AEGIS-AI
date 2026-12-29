@@ -19,6 +19,7 @@ siem-auth = { workspace = true, features = ["nats"] }
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "json"] }
 chrono.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true

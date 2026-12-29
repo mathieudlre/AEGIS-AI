@@ -283,6 +283,8 @@ services:
     image: aegis/engine:${AEGIS_TAG:-dev}
     <<: *hardened
     environment:
+      - PG_HOST=postgres
+      - PG_ENGINE_PASSWORD_FILE=/run/secrets/pg_engine_password
       - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
       - NATS_USER=engine
       - NATS_CA_FILE=/etc/siem/tls/ca.crt
@@ -302,6 +304,7 @@ services:
       - MISP_URL=${MISP_URL:-}
       - MISP_API_KEY_FILE=/run/secrets/misp_api_key
     secrets:
+      - pg_engine_password
       - nats_engine_password
       - opensearch_engine_password
       - abuseipdb_api_key
@@ -318,8 +321,10 @@ services:
     mem_limit: 256m
     ports:
       - "127.0.0.1:${AEGIS_ENGINE_PORT:-19100}:9100"   # métriques Prometheus
-    networks: [siem]
+    networks: [siem, siem-control]
     depends_on:
+      siem-api-migrate:
+        condition: service_completed_successfully
       siem-init:
         condition: service_completed_successfully
     healthcheck:
@@ -464,7 +469,7 @@ services:
   # ---------------------------------------------------------------------------
   # Plan de contrôle (lot 6) : PostgreSQL (état des alertes, journal d'audit) et
   # siem-api (API REST, interface de triage). Réseau interne « siem-control » :
-  # seul siem-api joint la base ; la base n'est pas exposée sur le poste.
+  # API, moteur, migrations et sauvegardes accèdent à la base sans port publié.
   # ---------------------------------------------------------------------------
   postgres:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -476,6 +481,7 @@ services:
     secrets:
       - pg_admin_password
       - pg_migrate_password
+      - pg_engine_password
       - pg_api_password
     volumes:
       - pg-data:/var/lib/postgresql/data
@@ -972,6 +978,8 @@ secrets:
     environment: POSTGRES_ADMIN_PASSWORD
   pg_migrate_password:
     environment: PG_MIGRATE_PASSWORD
+  pg_engine_password:
+    environment: PG_ENGINE_PASSWORD
   pg_api_password:
     environment: PG_API_PASSWORD
   opensearch_api_password:

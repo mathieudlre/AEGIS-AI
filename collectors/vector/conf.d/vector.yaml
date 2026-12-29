@@ -106,9 +106,14 @@ transforms:
     inputs: [replay_size._unmatched]
     source: |
       size = length(encode_json(.))
+      r = .
+      del(r.source_type)
+      del(r.timestamp)
+      digest = sha2(encode_json(r), variant: "SHA-256")
       path = string(.replay_path) ?? ""
       . = {
         "@timestamp": now(),
+        "identity_digest": digest,
         "message": "événement de rejeu écarté : trop volumineux",
         "event": {"module": "unknown", "kind": "event"},
         "tags": ["oversized", "replay"],
@@ -129,6 +134,14 @@ transforms:
     type: remap
     inputs: [replay_router._unmatched]
     source: |
+      del(.identity_digest)
+      del(.siem.original_sha256)
+      del(.event.hash)
+      del(.event.original)
+      r = .
+      del(r.source_type)
+      del(r.timestamp)
+      .event.original = encode_json(r)
       .event.module = "unknown"
       .event.kind = "event"
       .tags = ["unparsed", "replay"]
@@ -140,9 +153,8 @@ transforms:
   # - event.ingested : heure de passage dans Vector ;
   # - event.original : brut tel que reçu, borné à 32 Kio (étiquette
   #   « original_truncated » au-delà) ;
-  # - event.hash : SHA-256 de l'IDENTITÉ de l'événement (module, hôte, horodatage,
-  #   brut complet). Sert d'identifiant idempotent : _id dans OpenSearch et
-  #   Nats-Msg-Id dans NATS (un événement réémis ne crée pas de doublon).
+  # - event.hash : identifiant de transport par module et empreinte complète.
+  #   Deux contenus distincts avec le même ID source doivent atteindre le moteur.
   # ---------------------------------------------------------------------------
   event_finalize:
     type: remap
@@ -152,13 +164,10 @@ transforms:
       original = string(.event.original) ?? ""
       # Sans brut (événement témoin, rejeu inconnu) : le document lui-même
       if original == "" { original = encode_json(.) }
-      identity = encode_json({
-        "module": .event.module,
-        "host": .host.name,
-        "timestamp": ."@timestamp",
-        "original": original
-      })
-      .event.hash = sha2(identity, variant: "SHA-256")
+      # Les adaptateurs reconstruisent le document ou effacent la valeur fournie.
+      digest = string(del(.identity_digest)) ?? sha2(original, variant: "SHA-256")
+      .siem.original_sha256 = digest
+      .event.hash = sha2(encode_json(["v1", "transport", .event.module, digest]), variant: "SHA-256")
       if length(original) > 32768 {
         .event.original = truncate(original, 32768)
         .tags = push(array(.tags) ?? [], "original_truncated")
