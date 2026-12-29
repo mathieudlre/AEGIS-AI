@@ -32,7 +32,7 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 
 ## Additional constraints
 
-- Pillow (AEGIS-003, 2026-12-28): no exception. Wait for 13.1.0; `pip-audit` stays red and the pull request is not merged before. On 2026-12-29 the owner confirmed this and asked to finish the independent tasks meanwhile.
+- Pillow (AEGIS-003, 2026-12-29). The owner superseded the decision to wait and authorized a temporary exception for CVE-2026-137940 only. The CI limit is Pillow 13.0.0 through 2027-01-04 UTC, ending earlier if the audit lists a fix. No merge or branch protection change is authorized by this decision.
 - ARM64 benchmarks must run on native hardware. Free native CI runners come first, when technically sufficient. A temporary OCI VM needs its own approval.
 - Backup decryption keys are kept in a password manager, with an independent offline recovery copy.
 - Two OTRF laboratory events and one derived test case are the only real telemetry allowed. They are for testing only and are never sent to an external LLM. The scripts that download full OTRF datasets must not be run until AEGIS-004 replaces them ([details](../../PROVENANCE.md#public-laboratory-test-data)).

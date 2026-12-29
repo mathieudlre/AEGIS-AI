@@ -148,9 +148,11 @@ jobs:
           done
       - name: pip-audit
         run: |
-          docker run --rm -v "$PWD/ai:/ai:ro" "$PYTHON_IMAGE" sh -c '
+          python3 -I scripts/ci/tests/test_audit_python.py
+          docker run --rm -v "$PWD/ai:/ai:ro" -v "$PWD/scripts/ci:/tools:ro" \
+            -v "$PWD/.github/security-exceptions.tsv:/exceptions.tsv:ro" "$PYTHON_IMAGE" sh -c '
             pip install -q --root-user-action=ignore --require-hashes --only-binary=:all: -r /ai/requirements-audit.txt &&
-            exec pip-audit --progress-spinner off --require-hashes --disable-pip -r /ai/requirements.txt -r /ai/requirements-dev.txt'
+            exec python -I /tools/audit_python.py'
 
   vector:
     name: Vector (output filter, tests, validation)

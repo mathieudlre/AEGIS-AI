@@ -32,7 +32,7 @@ Image builds, Trivy and SBOM were not part of this run.
 
 ### Failures
 
-- **`pip-audit`:** expected. No fixed Pillow release exists yet and no exception is granted.
+- **`pip-audit`:** expected. At baseline, no fixed release or exception was available. On 2026-12-29 the owner approved a [temporary exception](../engineering/maintenance-policy.md#security-exceptions) for Pillow 13.0.0 only.
 - **Database proof:** defect of the AEGIS control script, not evidence about the tests. The script searched the server log for `statement:`, but PostgreSQL logs prepared statements as `execute NAME:`. Reproduced on an empty PostgreSQL.
 - **`cargo deny check`:** defect of the test environment. The container had no `git`, so the RustSec database could not be downloaded. Advisories, bans and sources were not checked.
 

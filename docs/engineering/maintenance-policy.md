@@ -46,11 +46,13 @@ It must cover one identifier only. CI must fail again when it expires.
 
 | Advisory | Component | State |
 |---|---|---|
-| CVE-2026-137940 | Pillow, through PyOD and matplotlib | **No exception granted.** On 2026-12-28 the owner chose to wait for Pillow 13.1.0, planned upstream for 2027-01-02. `pip-audit` fails until then. See the [analysis](../assessment/siem-assessment.md#pillow-advisory) and the [upgrade procedure](#upgrade-of-pillow) |
+| CVE-2026-137940 | Pillow 13.0.0 through PyOD and matplotlib | Owner approved a temporary exception on 2026-12-29. It expires on 2027-01-05 at 00:00 UTC or stops applying as soon as the audit lists a fix. The AI service does not process images or call ImageMath. See the [exposure analysis and alternatives](../assessment/siem-assessment.md#pillow-advisory) and [upgrade procedure](#upgrade-of-pillow). |
 | RUSTSEC-2026-0543 | `chrono`, direct and transitive | Approved 2026-12-28, expires 2027-03-01. Unmaintained, no reported vulnerability and no fixed release. Alternative and removal condition: migrate to `jiff` or `time` |
 | RUSTSEC-2026-0620 | `curve25519-dalek` 4.1.3, through `async-nats` and `nkeys` | Approved 2026-12-28, expires 2027-03-01. Affects only the AVX-512 backend, which needs a nightly compiler for this version; AEGIS builds on stable. Fixed in 5.1.0. Remove when an `async-nats` release uses it |
 
-Active exceptions are listed in `.github/security-exceptions.tsv`. `scripts/ci/check_exceptions.sh` fails from the expiry date, for a duration over 90 days, and when the list differs from `engine/deny.toml`. While CI runs only on pull requests, an expiry is noticed at the next pull request.
+Active exceptions are listed in `.github/security-exceptions.tsv`. `scripts/ci/check_exceptions.sh` fails from the expiry date, for a duration over 90 days, and when the Rust entries differ from `engine/deny.toml`. While CI runs only on pull requests, an expiry is noticed at the next pull request.
+
+The Python job runs the full audit. `scripts/ci/audit_python.py` checks the report against both lock files and accepts only the single registered finding with no fix listed. Any other finding, missing package or audit error blocks CI. Remove the exception if image processing is introduced. Do not extend it automatically.
 
 ## Upgrade of Pillow
 
@@ -95,7 +97,7 @@ TRIVY_CACHE="$out/trivy" bash scripts/ci/build_image.sh siem-ai ai "$out/sbom" "
 | `pip-audit` | No known vulnerability, exit code 0 |
 | `siem-ai` image | Builds; no HIGH or CRITICAL vulnerability with a fix |
 
-**4. Record.** Update the Pillow row above, the [analysis](../assessment/siem-assessment.md#pillow-advisory), the [CI report](../assessment/ci-baseline-report.md), the Pillow entry in the [owner decisions](../planning/owner-decisions.md) and the backlog. Check that the Pillow license is still MIT-CMU in `THIRD_PARTY_NOTICES.md`.
+**4. Record.** Remove the Pillow row from the register and the temporary policy from the audit wrapper and registry validator. Update their tests, keeping the Rust expiry checks. Update the Pillow row above, the [analysis](../assessment/siem-assessment.md#pillow-advisory), the [CI report](../assessment/ci-baseline-report.md), the Pillow entry in the [owner decisions](../planning/owner-decisions.md) and the backlog. Check that the Pillow license is still MIT-CMU in `THIRD_PARTY_NOTICES.md`.
 
 **5. Validate in CI.** Commit and push, each with owner approval. **All** required jobs must pass on the final commit, including those unrelated to Python: advisories may have appeared since the last run.
 
