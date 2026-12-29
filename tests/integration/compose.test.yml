@@ -69,6 +69,16 @@ services:
       - suricata-logs:/logs/suricata
       - ../lab/victim-linux/auditd-replay:/auditd:ro
 
+  # Client on the lab network, like the attacker. No password, no other network.
+  probe:
+    <<: *runner
+    environment: []
+    networks: [lab]
+    volumes:
+      - *tests
+      - *ca
+      - ${IT_DIR}/data/addresses.txt:/addresses.txt:ro
+
   # Creates the test accounts before the first start
   siemctl:
     build:

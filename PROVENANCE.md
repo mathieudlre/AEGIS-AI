@@ -92,9 +92,9 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-004 | `docker-compose.yml`, `docker-compose.ai-remote.yml` | Moved to `deploy/`; relative paths start with `../`. `COMPOSE_FILE` in `.env.example`, `.github/workflows/ci.yml`, `scripts/pull_model.ps1`, `scripts/test_vector.ps1` and comments follow |
 | AEGIS-004 | `deploy/docker-compose.yml`, `.env.example` | Profiles `lab` and `observability` added; `SMTP_URL` and `AI_URL` empty by default |
 | AEGIS-004 | `deploy/docker-compose.yml` | `siem-api`, `siem-notify`, `siem-soar`, `siem-ai` and `pg-backup` run under an init process, and `pg-backup` stops on SIGTERM. Before, all five were killed after the stop delay |
-| AEGIS-004 | `scripts/check_{phase0,phase1,phase2,phase4,phase5,phase7,ingestion,engine,phase3,api,incidents,assets,search,backup,observability,ai,assistant}.ps1` | Deleted, replaced by the integration suite ([mapping](docs/assessment/legacy-checks-mapping.md)) |
+| AEGIS-004 | `scripts/check_{phase0,phase1,phase2,phase4,phase5,phase6,phase7,ingestion,engine,phase3,api,incidents,assets,search,backup,observability,ai,assistant}.ps1` | Deleted, replaced by the integration suite ([mapping](docs/assessment/legacy-checks-mapping.md)) |
 | AEGIS-004 | `scripts/fetch_datasets.ps1` | Deleted with its download of OTRF datasets; `tests/samples/windows/lsass_dump.json` is synthetic |
-| AEGIS-004 | `scripts/check_phase6.ps1`, `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
+| AEGIS-004 | `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 
 ## History rewrite
 

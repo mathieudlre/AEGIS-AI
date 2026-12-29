@@ -3,6 +3,7 @@
 Usage: docker compose [OPTIONS] config --format json | python3 -I check_compose.py [PROFILE]
 With PROFILE (core, ai, observability or lab), the services must also be exactly
 those of core plus that profile. "core" is a plain "docker compose up".
+With "lab" or "lab-network", the lab must be isolated too.
 Exit codes: 0 isolated, 1 at least one violation, 2 unusable input.
 """
 
@@ -22,6 +23,9 @@ PROFILES = {
     "observability": {"dashboards-init", "grafana", "opensearch-dashboards"},
     "lab": {"attacker", "lab-firewall", "mailpit", "suricata", "victim-linux", "victim-web"},
 }
+# Mailpit is in the lab profile but only receives mail from siem-notify
+LAB = PROFILES["lab"] - {"mailpit"}
+LAB_GATEWAYS = {"vector", "siem-soar"}  # logs in, response orders out
 
 
 def violations(config):
@@ -65,9 +69,29 @@ def profile_violations(services, profile):
         yield f"{service}: missing from profile {profile}"
 
 
+def lab_violations(config):
+    if not config.get("networks", {}).get("lab", {}).get("internal"):
+        yield "networks lab: not internal"
+    for service, spec in config["services"].items():
+        networks = set(spec.get("networks") or {})
+        if service not in LAB:
+            if "lab" in networks and service not in LAB_GATEWAYS:
+                yield f"{service}: must not join the lab network"
+            continue
+        shares_victim = spec.get("network_mode") == "service:victim-linux" and service != "victim-linux"
+        if networks != {"lab"} and not (shares_victim and not networks):
+            yield f"{service}: must only use the lab network"
+        if spec.get("ports"):
+            yield f"{service}: publishes a port"
+        if spec.get("privileged") or spec.get("pid") == "host" or spec.get("ipc") == "host":
+            yield f"{service}: too close to the host"
+        if any("docker.sock" in str(volume.get("source", "")) for volume in spec.get("volumes", [])):
+            yield f"{service}: can control Docker"
+
+
 def main():
     profile = sys.argv[1] if len(sys.argv) > 1 else None
-    if len(sys.argv) > 2 or (profile is not None and profile not in PROFILES):
+    if len(sys.argv) > 2 or (profile is not None and profile not in {*PROFILES, "lab-network"}):
         print(f"unknown profile: {sys.argv[1:]}", file=sys.stderr)
         return 2
     try:
@@ -80,7 +104,9 @@ def main():
         print("unusable configuration: no service", file=sys.stderr)
         return 2
     found = list(violations(config))
-    if profile:
+    if profile in ("lab", "lab-network"):
+        found += lab_violations(config)
+    if profile in PROFILES:
         found += profile_violations(set(config["services"]), profile)
     for line in found:
         print(f"REFUSED {line}")

@@ -96,6 +96,7 @@ Compose profiles in `deploy/docker-compose.yml`. The exact service list of each 
 Known effects of an absent profile:
 - Without `observability`, links to Dashboards and Grafana do not open.
 - Without `lab`, the "silent network sensor" alert stays quiet, because Vector exposes no counter before the first Suricata event. If the lab stops while Vector keeps running, the alert fires after about 30 minutes until Vector restarts.
+- The lab network is internal. Only `vector` and `siem-soar` join both it and the core network. From the lab, `vector` also exposes its API (8686) and metrics (9598), and `siem-soar` its metrics (9103), without authentication.
 - `SOAR_AGENTS` stays set in core. Playbooks need the agent name to load; `dry-run` never calls it.
 
 ## Repository layout after import
