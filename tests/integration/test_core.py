@@ -5,7 +5,7 @@ import json
 import socket
 import unittest
 
-from siem import DATA, api, streams, wait_until
+from siem import DATA, api, http, streams, token, wait_until
 
 ONE_SHOT = {"certs-init", "storage-init", "siem-init", "siem-api-migrate"}
 HEALTHY = {"nats", "opensearch", "postgres", "siem-api", "siem-engine", "siem-notify", "siem-soar", "vector"}
@@ -58,8 +58,17 @@ class Core(unittest.TestCase):
         wait_until("consumers of the four services", consumers)
 
     def test_api_requires_an_account(self):
-        token = (DATA / "viewer.token").read_text().strip()
+        viewer = token("viewer")
         self.assertEqual(api("GET", "/health"), (200, "ok"))
         self.assertEqual(api("GET", "/api/whoami")[0], 401)
         self.assertEqual(api("GET", "/api/whoami", "wrong-token")[0], 401)
-        self.assertEqual(api("GET", "/api/whoami", token), (200, {"name": "it-viewer", "role": "viewer"}))
+        self.assertEqual(api("GET", "/api/whoami", viewer), (200, {"name": "it-viewer", "role": "viewer"}))
+
+    def test_prometheus_scrapes_every_service(self):
+        expected = {name: "up" for name in ("prometheus", "siem-api", "siem-engine", "siem-notify", "siem-soar", "vector")}
+
+        def targets():
+            _, body = http("GET", "http://prometheus:9090/api/v1/targets?state=active")
+            return {t["labels"]["job"]: t["health"] for t in body["data"]["activeTargets"]}
+
+        wait_until("every Prometheus target is up", lambda: targets() == expected)

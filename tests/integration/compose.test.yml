@@ -8,9 +8,12 @@ services:
   siem-notify: { ports: !reset [] }
   siem-api: { ports: !reset [] }
   prometheus: { ports: !reset [] }
+  mailpit: { ports: !reset [] }
+  opensearch-dashboards: { ports: !reset [] }
+  grafana: { ports: !reset [] }
 
   # Runs the Python tests next to the services
-  runner:
+  runner: &runner
     image: ${IT_PYTHON_IMAGE:?set by integration.sh}
     profiles: [test]
     user: ${IT_USER:?set by integration.sh}
@@ -26,17 +29,44 @@ services:
       - OPENSEARCH_API_PASSWORD=${OPENSEARCH_API_PASSWORD}
       - OPENSEARCH_AI_PASSWORD=${OPENSEARCH_AI_PASSWORD}
       - OPENSEARCH_DASHBOARDS_PASSWORD=${OPENSEARCH_DASHBOARDS_PASSWORD}
+      - REPLAY_PASSWORD=${REPLAY_PASSWORD}
+      - GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      - NATS_ADMIN_PASSWORD=${NATS_ADMIN_PASSWORD}
+      - NATS_VECTOR_PASSWORD=${NATS_VECTOR_PASSWORD}
+      - NATS_ENGINE_PASSWORD=${NATS_ENGINE_PASSWORD}
+      - NATS_AI_PASSWORD=${NATS_AI_PASSWORD}
     volumes:
-      - ../tests/integration:/tests:ro
-      - ../dashboards:/dashboards:ro
-      - ${IT_DIR:?set by integration.sh}/data:/data
-      - type: volume
+      - &tests ../tests/integration:/tests:ro
+      - &samples ../tests/samples:/samples:ro
+      - &dashboards ../dashboards:/dashboards:ro
+      - &data "${IT_DIR:?set by integration.sh}/data:/data"
+      - &ca
+        type: volume
         source: certs
         target: /ca
         read_only: true
         volume: { subpath: public }
     mem_limit: 128m
     networks: [siem]
+
+  # Runner that also has the NATS client certificate and the log folders read by
+  # Vector. Root, without any capability: these volumes belong to root.
+  insider:
+    <<: *runner
+    user: "0:0"
+    volumes:
+      - *tests
+      - *samples
+      - *dashboards
+      - *data
+      - *ca
+      - type: volume
+        source: certs
+        target: /admin
+        read_only: true
+        volume: { subpath: admin }
+      - firewall-logs:/logs/firewall
+      - ../lab/victim-linux/auditd-replay:/auditd:ro
 
   # Creates the test accounts before the first start
   siemctl:

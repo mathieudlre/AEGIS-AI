@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start the core profile in a disposable Compose project, test it, remove it.
+# Start AEGIS in a disposable Compose project, test it, remove it. The core first,
+# alone, then the mail server and the dashboards.
 # Usage: integration.sh WORK_ROOT   (a folder outside the repository)
 # Needs Docker, about 4.5 GiB of memory and Python (override with PYTHON).
 # Credentials are random and live only in WORK_ROOT/<run>, deleted at the end.
@@ -46,7 +47,7 @@ compose() {
 # redact: replace each secret of this run, on standard input
 redact() {
   sed -E -f <(sed -nE 's/^[A-Z_]*(PASSWORD|TOKEN)=(.+)$/s|\2|***|g/p' "$W/private/env"
-    sed -E 's/^(.+)$/s|\1|***|g/' "$W/data/viewer.token" 2> /dev/null || true)
+    sed -E 's/^(.+)$/s|\1|***|g/' "$W"/data/*.token 2> /dev/null || true)
 }
 
 owner_resources() {
@@ -79,12 +80,20 @@ trap 'exit 130' INT TERM
 trap on_exit EXIT
 
 isolated() { compose config --format json | "${PYTHON:-python3}" -I "$here/check_compose.py" core; }
-add_viewer() { compose run --rm -T --no-deps siemctl user add it-viewer --role viewer > "$W/data/viewer.token"; }
+# One account per role, and a second analyst
+add_accounts() {
+  local name
+  for name in viewer analyst analyst2 responder admin; do
+    compose run --rm -T --no-deps siemctl user add "it-$name" --role "${name%2}" > "$W/data/$name.token" || return 1
+  done
+}
 record_state() {
   compose ps -a --format json > "$W/data/ps.json"
   docker network ls -q --filter "label=$LABEL" | xargs docker network inspect --format '{{.Name}} {{.Internal}}' > "$W/data/networks.txt"
 }
 tests() { compose run --rm -T --no-deps runner "$@"; }
+# insider_tests MODULE...: tests that need the NATS certificate or the log volumes
+insider_tests() { compose run --rm -T --no-deps insider "$@"; }
 # init_again SERVICE [OPTIONS...]: run an initialization service a second time
 init_again() { local service=$1; shift; compose run --rm -T --no-deps "$@" "$service"; }
 certificates() { compose run --rm -T --no-deps --entrypoint sh certs-init -c 'sha256sum /certs/*/*.crt'; }
@@ -99,20 +108,92 @@ refused() {
   echo "$out" | redact
   grep -qi -- "$reason" <<< "$out"
 }
+restart_engine() {
+  compose restart siem-engine && compose up -d --no-deps --wait --wait-timeout 60 siem-engine &&
+    touch rules/sigma/correlation/corr_port_scan.yml # a new date is enough to trigger a reload
+}
+start_mail() { SMTP_URL=smtp://mailpit:1025 compose up -d --quiet-pull --no-deps --wait --wait-timeout 60 mailpit siem-notify; }
+start_dashboards() {
+  compose up -d --quiet-pull --no-deps --wait --wait-timeout 300 opensearch-dashboards grafana &&
+    compose run --rm -T --no-deps dashboards-init
+}
+record_containers() {
+  local service id write
+  for service in siem-engine siem-notify siem-soar siem-api; do
+    id=$(compose ps -q "$service") || return 1
+    write=accepted
+    if refused 'permission denied\|read-only' docker exec "$id" sh -c 'touch /usr/local/bin/x' > /dev/null; then write=refused; fi
+    echo "$service $(docker inspect --format '{{json .HostConfig.CapDrop}} {{json .HostConfig.SecurityOpt}}' "$id") $(docker exec "$id" id -u) $write"
+  done > "$W/data/containers.txt"
+}
+hardening() { record_containers && insider_tests test_hardening; }
+# TLS verification must not be turned off anywhere
+verified_tls() {
+  local found
+  found=$(compose --profile '*' config --no-interpolate | grep -nE 'TLS_INSECURE: "?true|VERIFICATIONMODE[:=] ?"?none'
+    grep -rnE 'verify_certificate:[[:space:]]*false' collectors/vector/conf.d)
+  [ -z "$found" ] || { echo "$found"; return 1; }
+}
+
+sql() { compose exec -T postgres psql -U "$1" -d "$2" -v ON_ERROR_STOP=1 -At -c "$3"; }
+# denied SQL: the account of the API must not be able to run it
+denied() { refused 'permission denied\|ajout seul' sql siem_api siem "$1"; }
+append_only() {
+  denied "UPDATE audit_log SET actor = 'x'" && denied 'DELETE FROM audit_log' && denied 'DELETE FROM alert_state' &&
+    denied 'CREATE TABLE intruder (x int)' && denied "UPDATE evidence SET sha256 = repeat('0', 64)" &&
+    denied 'DELETE FROM incident_event' && denied 'DELETE FROM evidence'
+}
+# Every decision, refusal and incident step made by the tests is in the audit log
+audited() {
+  local wanted
+  sql postgres siem "SELECT actor || ':' || action || ':' || (doc::json->>'outcome') FROM audit_log" | sort | uniq -c | tee "$W/audit.txt"
+  for wanted in it-responder:soar.approve.request:success it-responder:soar.approve:failure it-viewer:authz.denied:denied \
+    it-viewer:report.generate:success it-analyst:incident.transition:success it-analyst:incident.comment:success \
+    it-analyst:incident.task_done:success it-analyst:incident.evidence_add:success \
+    ':incident.create:' ':incident.alert_attach:' '^ *[0-9]* siem-soar:'; do
+    grep -q -- "$wanted" "$W/audit.txt" || { echo "missing: $wanted"; return 1; }
+  done
+  [ "$(sql postgres siem 'SELECT count(*) FROM alert_state WHERE os_synced_version < version')" = 0 ] || { echo "alerts not copied to OpenSearch"; return 1; }
+}
+dumps() { compose exec -T pg-backup sh -c 'cd /backups && ls siem-*.dump | wc -l'; }
+# A failed dump is reported and leaves no file
+failed_backup() {
+  local before; before=$(dumps) || return 1
+  [ "$before" -ge 1 ] || { echo "no dump since the start"; return 1; }
+  refused 'connection' compose exec -T -e PG_HOST=127.0.0.1 pg-backup /bin/sh /pg-backup.sh once || return 1
+  refused 'CHEC de la sauvegarde' compose exec -T -e PG_HOST=127.0.0.1 -e PG_BACKUP_INTERVAL_SECS=60 pg-backup timeout 5 /bin/sh /pg-backup.sh || return 1
+  [ "$(dumps)" = "$before" ]
+}
+restored_backup() {
+  local content dump before
+  content="SELECT (SELECT count(*) FROM alert_state) || '/' || (SELECT count(*) FROM audit_log) || '/' || (SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1)"
+  before=$(sql postgres siem "$content") && dump=$(compose exec -T pg-backup /bin/sh /pg-backup.sh once) || return 1
+  [[ $dump =~ ^/backups/siem-[0-9]{8}T[0-9]{6}Z\.dump$ ]] || { echo "unexpected name: $dump"; return 1; }
+  compose exec -T postgres createdb -U postgres -O siem_migrate it_restored &&
+    compose exec -T postgres pg_restore -U postgres -d it_restored --exit-on-error "$dump" || return 1
+  echo "before: $before"
+  [ "$(sql postgres it_restored "$content")" = "$before" ] || { echo "restored copy differs"; return 1; }
+  [ "$(sql postgres it_restored "SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'audit_log_%'")" = 2 ] &&
+    refused 'ajout seul' sql postgres it_restored "UPDATE audit_log SET actor = 'x'"
+}
+# Last test of the database: only a superuser can do this, and the chain must show it
+tampered() {
+  sql postgres siem "ALTER TABLE audit_log DISABLE TRIGGER USER; UPDATE audit_log SET doc = replace(doc, '\"actor\":\"', '\"actor\":\"evil-') WHERE seq = 2" && tests test_tampered
+}
 clean_stop() {
-  compose stop -t 30
+  compose --profile '*' stop -t 30
   docker ps -aq --filter "label=$LABEL" |
     xargs docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' | sort |
     tee "$W/stop.txt"
   # 143: ended by SIGTERM. 137: killed after the delay.
-  awk '$2 != "exited" || ($3 != 0 && $3 != 143) || $4 != "false" { bad++ } END { exit !(NR == 14 && !bad) }' "$W/stop.txt"
+  awk '$2 != "exited" || ($3 != 0 && $3 != 143) || $4 != "false" { bad++ } END { exit !(NR == expected && !bad) }' expected="$started" "$W/stop.txt"
 }
 
 step isolation isolated
 passed isolation || { finish; exit 1; }
 step build compose --profile test build
-step account add_viewer
-passed build && passed account || { finish; exit 1; }
+step accounts add_accounts
+passed build && passed accounts || { finish; exit 1; }
 step start compose up -d --quiet-pull --wait --wait-timeout 300 \
   vector siem-engine siem-notify siem-soar siem-api pg-backup prometheus
 passed start || { finish; exit 1; }
@@ -127,6 +208,12 @@ step volumes-again init_again storage-init
 step init-empty-password refused 'mot de passe vide pour siem-vector' init_again siem-init -e OPENSEARCH_VECTOR_PASSWORD=
 step init-wrong-password refused 'authorization violation' init_again siem-init -e NATS_ADMIN_PASSWORD=wrong
 step rerun tests test_rerun
+step sources insider_tests test_sources
+step ingestion insider_tests test_ingestion
+step engine-state insider_tests test_engine_before
+step engine-restart restart_engine
+step engine-resume tests test_engine_after
+started=14 # core
 docker ps -q --filter "label=$LABEL" | xargs docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' > "$W/logs/memory.log"
 step clean-stop clean_stop
 finish
