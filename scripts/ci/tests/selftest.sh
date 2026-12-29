@@ -253,9 +253,18 @@ network of a foreign container|joins a container outside|s['b']['network_mode'] 
 port of the other stack|port 9200 belongs to the other stack|s['a']['ports'][0]['published'] = '9200'
 port on all interfaces|not limited to 127.0.0.1|del s['a']['ports'][0]['host_ip']
 port used twice|port 19200 is already used by a|s['b']['ports'][0]['published'] = '19200'
+host network|network_mode is the one of the host|s['b']['network_mode'] = 'host'
+host processes|pid is the one of the host|s['a']['pid'] = 'host'
+volumes of a foreign container|volumes of a container outside|s['a']['volumes_from'] = ['container:siem-opensearch']
+privileged service|a: too many rights on the host|s['a']['privileged'] = True
+all capabilities|a: too many rights on the host|s['a']['cap_add'] = ['ALL']
+host device|a: too many rights on the host|s['a']['devices'] = [{'source': '/dev/sda'}]
+Docker socket|a: can control Docker|s['a']['volumes'] = [{'source': '/var/run/docker.sock'}]
+folder of the Docker socket|a: can control Docker|s['a']['volumes'] = [{'source': '/run/'}]
+root of the host|a: can control Docker|s['a']['volumes'] = [{'source': '/'}]
 random host port|not a single fixed port|del s['a']['ports'][0]['published']
 D
-  expect compose "all 12 defects were tried" 0 [ "$n" -eq 12 ]
+  expect compose "all 21 defects were tried" 0 [ "$n" -eq 21 ]
   echo '{"name": "aegis", "services": {}}' > "$d/bad.json"; expect compose "no service is not a pass" 2 check "$d/bad.json"
   # Expected core, written here on purpose instead of being read from the script
   local core="certs-init nats opensearch pg-backup postgres prometheus siem-api siem-api-migrate siem-engine siem-init siem-notify siem-soar storage-init vector"
@@ -276,7 +285,8 @@ D
   cat > "$d/lab.json" <<'J'
 {"name": "aegis", "networks": {"lab": {"name": "aegis_lab", "internal": true}, "siem": {"name": "aegis_siem"}},
  "services": {"vector": {"networks": {"lab": null, "siem": null}}, "nats": {"networks": {"siem": null}},
-  "victim-linux": {"networks": {"lab": null}}, "suricata": {"network_mode": "service:victim-linux"}, "attacker": {"networks": {"lab": null}}}}
+  "victim-linux": {"networks": {"lab": null}}, "suricata": {"network_mode": "service:victim-linux"},
+  "victim-web": {"network_mode": "service:victim-linux"}, "lab-firewall": {"network_mode": "service:victim-linux", "cap_add": ["NET_ADMIN"]}, "attacker": {"networks": {"lab": null}}}}
 J
   lab() { "${PYTHON:-python3}" -I -c "import json, sys; c = json.load(sys.stdin); s = c['services']; $1; print(json.dumps(c))" < "$d/lab.json" | "${c[@]}" lab-network; }
   expect compose "isolated lab passes" 0 lab pass
@@ -290,10 +300,9 @@ attacker on the core network|attacker: must only use the lab network|s['attacker
 sensor on the host network|suricata: must only use the lab network|s['suricata']['network_mode'] = 'host'
 NATS on the lab network|nats: must not join the lab network|s['nats']['networks']['lab'] = None
 lab port on the host|victim-linux: publishes a port|s['victim-linux']['ports'] = [{'host_ip': '127.0.0.1', 'published': '12222'}]
-privileged attacker|attacker: too close to the host|s['attacker']['privileged'] = True
-attacker with the Docker socket|attacker: can control Docker|s['attacker']['volumes'] = [{'source': '/var/run/docker.sock'}]
+lab without its attacker|attacker: missing, so not checked|del s['attacker']
 D
-  expect compose "all 7 lab defects were tried" 0 [ "$n" -eq 7 ]
+  expect compose "all 6 lab defects were tried" 0 [ "$n" -eq 6 ]
   expect compose "unknown profile is not a pass" 2 profile labo $core
   : > "$d/bad.json"; expect compose "empty input is not a pass" 2 check "$d/bad.json"
 }

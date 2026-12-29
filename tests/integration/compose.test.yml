@@ -1,7 +1,8 @@
 # Test overlay, used only by scripts/ci/integration.sh in a disposable project.
 # No port is published and no network has an outside route.
 services:
-  opensearch: { ports: !reset [] }
+  # The result must not depend on the free disk space of the computer or runner
+  opensearch: { ports: !reset [], environment: ["cluster.routing.allocation.disk.threshold_enabled=false"] }
   nats: { ports: !reset [] }
   vector: { ports: !reset [] }
   siem-engine: { ports: !reset [] }

@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import re
 import time
 import unittest
 
@@ -44,10 +45,15 @@ class Dashboards(unittest.TestCase):
         self.assertGreater(checked, 10)
 
     def test_attack_map_has_data(self):
-        technique = {"terms": {"field": "threat.technique.id", "size": 40}}
-        query = {"size": 0, "aggs": {"tactic": {"terms": {"field": "threat.tactic.name", "size": 20}, "aggs": {"technique": technique}}}}
-        _, body = admin("POST", "siem-alerts-*/_search", query)
-        self.assertTrue(body["aggregations"]["tactic"]["buckets"])
+        (heatmap,) = [o for o in self.objects if o["id"] == "siem-v-attack-heatmap"]
+        # The saved query is HJSON, which Python cannot read: same query, with its index and its fields
+        spec = json.loads(heatmap["attributes"]["visState"])["params"]["spec"]
+        (index,) = re.findall(r"index: (\S+)", spec)
+        tactic, technique = re.findall(r'terms: \{field: "([^"]+)"', spec)
+        query = {"size": 0, "aggs": {"x": {"terms": {"field": tactic}, "aggs": {"y": {"terms": {"field": technique}}}}}}
+        _, body = admin("POST", f"{index}/_search", query)
+        self.assertTrue(body["aggregations"]["x"]["buckets"])
+        self.assertTrue(all(b["y"]["buckets"] for b in body["aggregations"]["x"]["buckets"]))
 
     def test_health_documents_are_recent(self):
         query = {"size": 1, "sort": [{"@timestamp": "desc"}], "query": {"range": {"@timestamp": {"gte": "now-2m"}}}}

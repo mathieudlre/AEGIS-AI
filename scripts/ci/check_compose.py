@@ -27,6 +27,9 @@ PROFILES = {
 LAB = PROFILES["lab"] - {"mailpit"}
 LAB_GATEWAYS = {"vector", "siem-soar"}  # logs in, response orders out
 
+CAPABILITIES = {"NET_ADMIN", "NET_RAW", "SYS_NICE"}  # used by the lab, inside its own network
+SOCKET_FOLDERS = {"", "/var", "/var/run", "/run"}
+
 
 def violations(config):
     project = config.get("name", "")
@@ -48,6 +51,15 @@ def violations(config):
         for key in ("network_mode", "pid", "ipc"):
             if str(spec.get(key, "")).startswith("container:"):
                 yield f"{service}: {key} joins a container outside the project"
+            elif spec.get(key) == "host":
+                yield f"{service}: {key} is the one of the host"
+        if any(str(source).startswith("container:") for source in spec.get("volumes_from", [])):
+            yield f"{service}: uses the volumes of a container outside the project"
+        if spec.get("privileged") or spec.get("devices") or set(spec.get("cap_add", [])) - CAPABILITIES:
+            yield f"{service}: too many rights on the host"
+        sources = [str(volume.get("source", "")) for volume in spec.get("volumes", [])]
+        if any("docker.sock" in source or source.rstrip("/") in SOCKET_FOLDERS for source in sources if source):
+            yield f"{service}: can control Docker"
         for port in spec.get("ports", []):
             published = str(port.get("published", ""))
             if port.get("host_ip") != "127.0.0.1":
@@ -72,6 +84,8 @@ def profile_violations(services, profile):
 def lab_violations(config):
     if not config.get("networks", {}).get("lab", {}).get("internal"):
         yield "networks lab: not internal"
+    for service in sorted(LAB - set(config["services"])):
+        yield f"{service}: missing, so not checked"
     for service, spec in config["services"].items():
         networks = set(spec.get("networks") or {})
         if service not in LAB:
@@ -83,10 +97,6 @@ def lab_violations(config):
             yield f"{service}: must only use the lab network"
         if spec.get("ports"):
             yield f"{service}: publishes a port"
-        if spec.get("privileged") or spec.get("pid") == "host" or spec.get("ipc") == "host":
-            yield f"{service}: too close to the host"
-        if any("docker.sock" in str(volume.get("source", "")) for volume in spec.get("volumes", [])):
-            yield f"{service}: can control Docker"
 
 
 def main():

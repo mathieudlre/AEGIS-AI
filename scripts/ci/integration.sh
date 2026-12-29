@@ -18,6 +18,7 @@ cd "$repo"
 
 # One random value per CHANGE_ME. A variable of the calling shell would win over
 # the file, so they are removed first: no real key can reach the test stack.
+unset AEGIS_TAG IT_DIR IT_USER IT_USER_PASSWORD IT_PYTHON_IMAGE COMPOSE_PROFILES
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%$'\r'} key=${line%%=*}
   [[ $line =~ ^[A-Z0-9_]+= ]] || continue
@@ -71,8 +72,10 @@ on_exit() {
     echo "diagnostics (secrets removed): $W/logs/diagnostics.log"
     [ -z "${CI:-}" ] || cat "$W/logs/diagnostics.log"
   fi
-  # RID was accepted by compose_run: only this project is removed
-  compose --profile '*' down -v --remove-orphans > "$W/logs/down.log" 2>&1
+  # Never on a refused configuration: Compose 5.8.1 skips the volumes of another
+  # project, but this must not depend on its version.
+  # cleanup checks the project label of each resource.
+  if passed isolation; then compose --profile '*' down -v --remove-orphans > "$W/logs/down.log" 2>&1; fi
   cleanup || rc=1
   owner_resources > "$W/owner-after.txt"
   if ! diff "$W/owner-before.txt" "$W/owner-after.txt"; then echo "FAIL: siem-* resources changed" >&2; rc=1; fi
@@ -84,7 +87,14 @@ owner_resources > "$W/owner-before.txt"
 trap 'exit 130' INT TERM
 trap on_exit EXIT
 
-isolated() { compose config --format json | "${PYTHON:-python3}" -I "$here/check_compose.py" core; }
+# Every profile is checked before the first start. The lab services that are never
+# started here are checked in the same way.
+isolated() {
+  local python=${PYTHON:-python3}
+  compose config --format json | "$python" -I "$here/check_compose.py" core &&
+    compose --profile '*' config --format json | "$python" -I "$here/check_compose.py" &&
+    compose --profile lab config --format json | "$python" -I "$here/check_compose.py" lab-network
+}
 # One account per role, and a second analyst
 add_accounts() {
   local name
@@ -132,12 +142,13 @@ record_containers() {
   done > "$W/data/containers.txt"
 }
 hardening() { record_containers && insider_tests test_hardening; }
-# TLS verification must not be turned off anywhere
+# refuse_lines PATTERN PATH: no line may match; a grep error is a failure too
+refuse_lines() { local rc=0; grep -rnE "$1" "$2" || rc=$?; [ "$rc" -eq 1 ]; }
+# No setting of the stack turns TLS verification off
 verified_tls() {
-  local found
-  found=$(compose --profile '*' config --no-interpolate | grep -nE 'TLS_INSECURE: "?true|VERIFICATIONMODE[:=] ?"?none'
-    grep -rnE 'verify_certificate:[[:space:]]*false' collectors/vector/conf.d)
-  [ -z "$found" ] || { echo "$found"; return 1; }
+  compose --profile '*' config --no-interpolate > "$W/rendered.yml" && grep -q OPENSEARCH_CA_FILE "$W/rendered.yml" || return 1
+  refuse_lines 'TLS_INSECURE[:=] ?"?(true|.*:-true)|VERIFICATIONMODE[:=] ?"?none' "$W/rendered.yml" &&
+    refuse_lines 'verify_certificate:[[:space:]]*false' collectors/vector/conf.d
 }
 
 sql() { compose exec -T postgres psql -U "$1" -d "$2" -v ON_ERROR_STOP=1 -At -c "$3"; }
@@ -199,11 +210,6 @@ lab() {
   compose exec -T victim-linux logger -p authpriv.info -t sshd 'Failed password for it-lab from 192.0.2.90 port 50000 ssh2' &&
     compose run --rm -T --no-deps probe test_lab
 }
-# The other lab services are never started here: their configuration is checked
-lab_config() {
-  local python=${PYTHON:-python3}
-  compose --profile lab config --format json | "$python" -I scripts/ci/check_compose.py lab-network
-}
 # Optional AI profile, without the language model. Not part of the required checks.
 start_ai() { compose up -d --no-deps --wait --wait-timeout 240 siem-ai; }
 anomaly() {
@@ -259,7 +265,6 @@ step failed-backup failed_backup
 step restored-backup restored_backup
 step dashboards start_dashboards
 step observability tests test_observability
-step lab-config lab_config
 step lab-start start_lab
 step lab lab
 step lab-events tests test_lab_events
