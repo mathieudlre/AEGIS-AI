@@ -6,6 +6,9 @@
 //!
 //! Passwords come from the terminal without echo, or from standard input for
 //! scripts. They are never an argument. A token is printed once, on standard output.
+//!
+//! Every change is recorded in `account_event`, in the same transaction. The operator
+//! name (`--by`) is declared, not verified, until the platform audit of AEGIS-009.
 
 use crate::identity::valid_roles;
 use anyhow::{Context, Result, bail};
@@ -14,7 +17,7 @@ use siem_core::identity::DEFAULT_TENANT_ID;
 use sqlx::{PgConnection, PgPool, Row};
 use std::io::IsTerminal;
 
-pub const USAGE: &str = "usage: account COMMAND
+pub const USAGE: &str = "usage: account COMMAND [--by OPERATOR]
   add NAME ROLE[,ROLE...] [--token]   create an account (password asked)
   password NAME                       set a new password
   roles NAME ROLE[,ROLE...]           replace the roles
@@ -23,6 +26,7 @@ pub const USAGE: &str = "usage: account COMMAND
   token NAME                          revoke the current token and print a new one
   revoke-tokens NAME                  revoke every token
   list                                accounts, roles and state
+every command except list needs --by OPERATOR, last: your name, kept in the trace
 roles: viewer, analyst, reviewer, tenant_admin, auditor";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -41,8 +45,36 @@ pub enum Command {
     List,
 }
 
-impl Command {
+/// A command and the operator who declares running it (`None` for `list` only)
+#[derive(Debug, PartialEq, Eq)]
+pub struct Request {
+    pub command: Command,
+    operator: Option<String>,
+}
+
+impl Request {
     pub fn parse(args: &[String]) -> Result<Self> {
+        let (args, operator) = match args {
+            [rest @ .., flag, by] if flag == "--by" => (rest, Some(by.clone())),
+            _ => (args, None),
+        };
+        let command = Command::parse(args)?;
+        match &operator {
+            Some(by) if !valid_name(by) => {
+                bail!("invalid operator name: lowercase letters, digits, . _ - (64 at most)")
+            }
+            Some(_) if command == Command::List => bail!("list takes no operator"),
+            None if command != Command::List => {
+                bail!("add --by OPERATOR at the end: who is making this change")
+            }
+            _ => {}
+        }
+        Ok(Request { command, operator })
+    }
+}
+
+impl Command {
+    fn parse(args: &[String]) -> Result<Self> {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let name = |n: &str| -> Result<String> {
             if !valid_name(n) {
@@ -135,8 +167,33 @@ async fn create_token(c: &mut PgConnection, user: uuid::Uuid) -> Result<String> 
     Ok(token)
 }
 
+/// Trace of one change, in the caller's transaction: no trace, no change
+async fn record(
+    c: &mut PgConnection,
+    operator: Option<&str>,
+    command: &str,
+    user: uuid::Uuid,
+    roles: Option<&[String]>,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO account_event (command, operator, tenant_id, user_id, roles) \
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(command)
+    .bind(operator)
+    .bind(DEFAULT_TENANT_ID)
+    .bind(user)
+    .bind(roles)
+    .execute(c)
+    .await
+    .context("recording the change")?;
+    Ok(())
+}
+
 /// Runs one command in one transaction. `password` is required by `needs_password`.
-pub async fn run(pool: &PgPool, command: Command, password: Option<&str>) -> Result<Output> {
+pub async fn run(pool: &PgPool, request: Request, password: Option<&str>) -> Result<Output> {
+    let Request { command, operator } = request;
+    let by = operator.as_deref();
     // Hashed before the transaction: Argon2id is slow and also checks the length
     let hash = match (command.needs_password(), password) {
         (true, Some(p)) => Some(hash_password(p)?),
@@ -166,8 +223,10 @@ pub async fn run(pool: &PgPool, command: Command, password: Option<&str>) -> Res
                 .bind(&roles)
                 .execute(&mut *tx)
                 .await?;
+            record(&mut tx, by, "add", id, Some(&roles)).await?;
             if with_token {
                 token = Some(create_token(&mut tx, id).await?);
+                record(&mut tx, by, "token", id, None).await?;
             }
             format!("account {name} created ({})", roles.join(", "))
         }
@@ -178,6 +237,7 @@ pub async fn run(pool: &PgPool, command: Command, password: Option<&str>) -> Res
                 .bind(hash)
                 .execute(&mut *tx)
                 .await?;
+            record(&mut tx, by, "password", id, None).await?;
             format!("password of {name} changed; open sessions stay valid until they expire")
         }
         Command::Roles(name, roles) => {
@@ -188,6 +248,7 @@ pub async fn run(pool: &PgPool, command: Command, password: Option<&str>) -> Res
                 .bind(&roles)
                 .execute(&mut *tx)
                 .await?;
+            record(&mut tx, by, "roles", id, Some(&roles)).await?;
             format!("roles of {name}: {}", roles.join(", "))
         }
         Command::Disable(name) => {
@@ -199,6 +260,7 @@ pub async fn run(pool: &PgPool, command: Command, password: Option<&str>) -> Res
             .execute(&mut *tx)
             .await?;
             let n = revoke_tokens(&mut tx, id).await?;
+            record(&mut tx, by, "disable", id, None).await?;
             format!("account {name} disabled, {n} token(s) revoked")
         }
         Command::Enable(name) => {
@@ -207,22 +269,25 @@ pub async fn run(pool: &PgPool, command: Command, password: Option<&str>) -> Res
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
+            record(&mut tx, by, "enable", id, None).await?;
             format!("account {name} enabled; revoked tokens stay revoked")
         }
         Command::Token(name) => {
             let id = user_id(&mut tx, &name).await?;
             let n = revoke_tokens(&mut tx, id).await?;
             token = Some(create_token(&mut tx, id).await?);
+            record(&mut tx, by, "token", id, None).await?;
             format!("new token for {name}, shown once; {n} token(s) revoked")
         }
         Command::RevokeTokens(name) => {
             let id = user_id(&mut tx, &name).await?;
             let n = revoke_tokens(&mut tx, id).await?;
+            record(&mut tx, by, "revoke-tokens", id, None).await?;
             format!("{n} token(s) of {name} revoked")
         }
         Command::List => {
             let rows = sqlx::query(
-                "SELECT u.name, m.roles, u.password_hash IS NOT NULL AS password, \
+                "SELECT u.name, m.roles, u.has_password AS password, \
                         u.disabled_at IS NOT NULL AS disabled, \
                         EXISTS (SELECT 1 FROM api_token k WHERE k.user_id = u.id \
                                 AND k.tenant_id = m.tenant_id AND k.revoked_at IS NULL) AS token \
@@ -262,22 +327,44 @@ mod tests {
 
     const PW: &str = crate::identity::tests::PW;
 
-    fn cmd(line: &str) -> Result<Command> {
+    fn parse(line: &str) -> Result<Request> {
         let args: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
-        Command::parse(&args)
+        Request::parse(&args)
+    }
+
+    /// Same, with the operator every change needs
+    fn cmd(line: &str) -> Result<Request> {
+        match line {
+            "list" => parse(line),
+            _ => parse(&format!("{line} --by mathilde")),
+        }
     }
 
     #[test]
     fn command_line_is_strict() {
         assert_eq!(
             cmd("add ana analyst,reviewer --token").unwrap(),
-            Command::Add {
-                name: "ana".into(),
-                roles: vec!["analyst".into(), "reviewer".into()],
-                token: true
+            Request {
+                command: Command::Add {
+                    name: "ana".into(),
+                    roles: vec!["analyst".into(), "reviewer".into()],
+                    token: true
+                },
+                operator: Some("mathilde".into()),
             }
         );
-        assert_eq!(cmd("list").unwrap(), Command::List);
+        assert_eq!(cmd("list").unwrap().command, Command::List);
+        for bad in [
+            "disable ana",
+            "disable ana --by",
+            "disable ana --by Mathilde",
+            "--by mathilde disable ana",
+            "disable ana --by a --by b",
+            "list --by mathilde",
+            "--by mathilde",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
         for bad in [
             "",
             "add ana",
@@ -358,7 +445,67 @@ mod tests {
         for unknown in ["disable zoe", "roles zoe viewer", "token zoe"] {
             assert!(go(unknown, None).await.is_err(), "{unknown}");
         }
+
+        // every change is traced in order; refused commands and list are not
+        let trace: Vec<(String, Option<String>, Option<Vec<String>>)> = sqlx::query_as(
+            "SELECT e.command, e.operator, e.roles FROM account_event e \
+             JOIN app_user u ON u.id = e.user_id WHERE u.name = 'ana' ORDER BY e.id",
+        )
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+        let commands: Vec<&str> = trace.iter().map(|t| t.0.as_str()).collect();
+        assert_eq!(
+            commands,
+            [
+                "add",
+                "token",
+                "roles",
+                "password",
+                "token",
+                "disable",
+                "enable",
+                "token",
+                "revoke-tokens"
+            ]
+        );
+        assert!(trace.iter().all(|t| t.1.as_deref() == Some("mathilde")));
+        assert_eq!(trace[0].2.as_deref().unwrap(), ["analyst"]);
+        assert_eq!(trace[2].2.as_deref().unwrap(), ["viewer", "reviewer"]);
+        let total: i64 = sqlx::query_scalar("SELECT count(*) FROM account_event")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+        assert_eq!(total, 9);
+
+        // no trace, no change
+        sqlx::query("REVOKE INSERT (command) ON account_event FROM siem_identity")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        assert!(go("disable ana", None).await.is_err());
+        assert!(id.find("ana").await.unwrap().is_some(), "rolled back");
         admin.close().await;
+        db.drop().await;
+    }
+
+    /// Even the owner of the table cannot rewrite the trace without removing the triggers
+    #[tokio::test]
+    async fn account_trace_is_append_only() {
+        let Some(db) = TestDb::new().await else {
+            return;
+        };
+        run(&db.pool, cmd("add ana analyst").unwrap(), Some(PW))
+            .await
+            .unwrap();
+        for sql in [
+            "UPDATE account_event SET operator = 'other'",
+            "DELETE FROM account_event",
+            "TRUNCATE account_event",
+        ] {
+            let e = sqlx::query(sql).execute(&db.pool).await.expect_err(sql);
+            assert!(e.to_string().contains("append-only"), "{sql}: {e}");
+        }
         db.drop().await;
     }
 
@@ -398,10 +545,17 @@ mod tests {
             "UPDATE api_token SET revoked_at = NULL",
             "DELETE FROM api_token",
             "UPDATE tenant SET status = 'active'",
+            "SELECT count(*) FROM account_event",
+            "INSERT INTO account_event (command) VALUES ('add')",
         ] {
             denied(&api, "siem_api", sql).await;
         }
         for sql in [
+            "SELECT password_hash FROM app_user",
+            "SELECT * FROM app_user",
+            "UPDATE app_user SET password_hash = NULL RETURNING password_hash",
+            "SELECT token_sha256 FROM api_token",
+            "SELECT * FROM api_token",
             "DELETE FROM app_user",
             "DELETE FROM membership",
             "DELETE FROM api_token",
@@ -412,6 +566,11 @@ mod tests {
             "UPDATE api_token SET user_id = gen_random_uuid()",
             "INSERT INTO tenant (id, slug, name) VALUES (gen_random_uuid(), 'second', 'x')",
             "UPDATE tenant SET status = 'suspended'",
+            "SELECT operator FROM account_event",
+            "INSERT INTO account_event (at) VALUES ('2020-01-01')",
+            "UPDATE account_event SET operator = 'other'",
+            "DELETE FROM account_event",
+            "TRUNCATE account_event",
             "SELECT count(*) FROM audit_log",
             "SELECT count(*) FROM alert_state",
             "SELECT count(*) FROM incident",

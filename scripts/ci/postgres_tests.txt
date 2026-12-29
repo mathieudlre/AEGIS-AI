@@ -1,4 +1,5 @@
 accounts::tests::account_lifecycle_as_siem_identity
+accounts::tests::account_trace_is_append_only
 accounts::tests::service_roles_cannot_exceed_their_rights
 assist::tests::analyses_are_stored_and_append_only
 db::tests::audit_log_refuses_update_delete_truncate

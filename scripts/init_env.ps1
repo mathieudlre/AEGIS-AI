@@ -33,4 +33,4 @@ if ($extra) { $out += ''; $out += '# --- Réglages locaux (absents de .env.examp
 [IO.File]::WriteAllText("$PWD\.env", (($out -join "`n") + "`n"), $utf8)
 Write-Host "$kept valeur(s) conservée(s) ; $($added.Count) secret(s) généré(s)$(if ($added) { ' : ' + ($added -join ', ') })"
 
-# Accounts live in PostgreSQL (AEGIS-006): docker compose run --rm siem-account add <name> <roles>
+# Accounts live in PostgreSQL (AEGIS-006): docker compose run --rm siem-account add <name> <roles> --by <you>
