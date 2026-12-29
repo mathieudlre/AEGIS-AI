@@ -28,6 +28,6 @@ Import → tenant isolation → local AI → Cloud Lite → publication → inte
 Future modules, not started: Hunter, Cloud, Forge, Nexus, Strike, Shield, Governance and Decoy.
 
 ## Repository and license
-Keep this repository private during development. The license is undecided, so no reuse rights are granted yet. Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+This repository has been public since 2026-12-28, but its publication review (AEGIS-021) is not done. The license is undecided, so no reuse rights are granted yet. Third-party components keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Claude Code is a development tool here. The product uses its own AI providers and budget.

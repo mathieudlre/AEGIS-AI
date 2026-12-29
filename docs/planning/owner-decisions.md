@@ -11,7 +11,7 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 | D05 | Decided | Local-first AI; initial budget 0 USD; external providers disabled; at most 5 USD per month later, with explicit approval |
 | D06 | Decided | Keep compatible versions; use supported, security-patched releases; follow the [maintenance policy](../engineering/maintenance-policy.md) |
 | D07 | Decided | See the retention table below |
-| D08 | Partly decided | Private repository during development; SIEM unchanged; single snapshot import. **Final license undecided** until publication review |
+| D08 | Partly decided | Repository public since 2026-12-28, by owner decision, before the publication review; SIEM unchanged; single snapshot import. **Final license undecided** until publication review |
 | D09 | Decided | The 12 ADRs and the 26-issue backlog are approved. Each issue still needs its own approval |
 | D10 | Decided | Owner's isolated lab, synthetic CI environments and explicitly authorized infrastructure only |
 
@@ -39,6 +39,7 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 - The MIT declaration in the Rust manifests stays; removing it needs explicit approval.
 - Exceptions RUSTSEC-2026-0543 and RUSTSEC-2026-0620 are confirmed until 2027-03-01 (2026-12-28).
 - GitHub Actions runs only on pull requests to `main` at first, after a budget check. Dependabot is activated in a separate pull request.
+- History was rewritten once to remove a personal e-mail address (2026-12-28, see [PROVENANCE.md](../../PROVENANCE.md#history-rewrite)). This is not a general permission: any other rewrite needs its own approval.
 - SOAR stays in simulation mode during the MVP.
 - The Claude Code delegation setup is preserved: Haiku for exploration, Opus for architectural reasoning.
 - Import, commit, push, deployment and spending each need explicit approval.

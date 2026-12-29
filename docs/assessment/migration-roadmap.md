@@ -19,7 +19,7 @@ Goal: move from the existing SIEM to AEGIS Sentinel without losing detection cap
 | M2 Tenant isolation | Tenant in identities, storage, bus, engine, API, audit and sessions | Two-tenant negative matrix passes for every component | Restore the pre-migration backup; synthetic data only |
 | M3 AI | Provider routing, budgets, cache, queue, evaluation | Zero external calls by default; the SIEM works with AI offline | Disable the AI feature flag |
 | M4 Cloud Lite | ARM64 images, native benchmark, backup and rebuild, Terraform plan, deployment, static demo | Restore test and native ARM64 results reviewed before deployment | Destroy and rebuild from backup, or stay local |
-| M5 Publication | License, attribution, secrets and language review | Owner approves publication | Keep the repository private |
+| M5 Publication | License, attribution, secrets and language review | Owner approves publication | Owner decision; the repository has been public since 2026-12-28 |
 | M6 After the MVP | Interface redesign, OIDC | Separate ADRs | Existing interface and local accounts remain |
 
 M4 does not depend on M3, except for remote inference (AEGIS-017) and the precomputed investigations in the demo (AEGIS-020).
