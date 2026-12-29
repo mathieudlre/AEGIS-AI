@@ -8,6 +8,7 @@ erDiagram
   TENANT ||--o{ MEMBERSHIP : owns
   USER ||--o{ MEMBERSHIP : has
   USER ||--o{ SESSION : opens
+  MEMBERSHIP ||--o{ API_TOKEN : holds
   TENANT ||--o{ CONNECTOR : owns
   TENANT ||--o{ ALERT_STATE : owns
   TENANT ||--o{ INCIDENT : owns
@@ -25,8 +26,11 @@ erDiagram
 
 | Table | Origin | Key points |
 |---|---|---|
-| `tenant`, `membership`, `connector` | New | Role per membership; connector credential stored as a digest |
-| `app_user`, `session` | New | Argon2id hash; optional external issuer and subject for later OIDC; session token digest |
+| `tenant`, `membership` | New (006 lot A) | One or more roles per membership; tenant ID and slug are immutable |
+| `app_user` | New (006 lot A) | One account and login name per person across the platform; Argon2id hash; optional external issuer and subject for later OIDC; disabled, never deleted |
+| `api_token` | New (006 lot A) | SHA-256 digest only; one tenant and one member per token; revoked, never deleted |
+| `connector` | New | Connector credential stored as a digest |
+| `session` | New | Session token digest |
 | `alert_state` | Existing | Status, verdict, assignee, optimistic version |
 | `incident`, `incident_alert`, `incident_event`, `incident_task` | Existing | Eight existing states preserved |
 | `evidence` | Existing, changed | Content copied when an event is linked, with SHA-256 |

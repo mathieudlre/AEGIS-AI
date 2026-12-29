@@ -60,7 +60,7 @@ Events are synthetic sshd lines sent to Vector over syslog, with documentation a
 The host and user of S-03 are not critical assets. A critical asset adds risk and can change the set of alerts.
 
 ## Cross-tenant matrix
-Two tenants contain the same usernames, addresses and events. Each row needs a test that fails if isolation is removed.
+Two tenants contain the same usernames, addresses and events in their event data. Login names are unique across the platform, so the test operator is one account with a membership in both tenants, not two accounts with the same name. Each row needs a test that fails if isolation is removed.
 
 | Component | Negative test | Issue |
 |---|---|---|

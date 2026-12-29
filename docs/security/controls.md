@@ -15,7 +15,7 @@ Roles belong to a tenant membership ([ADR-003](../adr/003.md)).
 | `platform_admin` | Manage tenants and operations; no implicit access to tenant data | New |
 | Connector | Ingest for one tenant only | New |
 
-A user may hold several roles. Permissions are explicit and denied by default. Sensitive actions keep two distinct approvers. A person cannot approve an action they requested.
+A user may hold several roles. Permissions are explicit and denied by default. Every tenant role can read. Accounts are administered with a one-shot command under a database role limited to accounts ([AEGIS-006](../engineering/identity-006.md)). Sensitive actions keep two distinct approvers. A person cannot approve an action they requested.
 
 ## Tenant isolation
 Follow [ADR-008](../adr/008.md). A component without passing negative cross-tenant tests is not complete.

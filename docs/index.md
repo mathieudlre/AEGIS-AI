@@ -16,7 +16,7 @@ The Phase 0 design was approved on 2026-12-28. Accepted ADRs constrain design; m
 - [Tests and benchmarks](quality/testing.md) · [Definition of done](quality/definition-of-done.md)
 - [CI/CD](quality/devsecops.md) · [Runbook](cloud/runbook.md)
 - [Backlog](planning/backlog.md) · [Milestones](planning/roadmap.md) · [Owner decisions](planning/owner-decisions.md)
-- [Claude Code usage](engineering/claude-code.md) · [Model selection](engineering/model-routing.md) · [Maintenance policy](engineering/maintenance-policy.md)
+- [Claude Code usage](engineering/claude-code.md) · [Model selection](engineering/model-routing.md) · [Maintenance policy](engineering/maintenance-policy.md) · [Alert identity and recovery](engineering/identity-005.md) · [Accounts](engineering/identity-006.md)
 - [Provenance](../PROVENANCE.md) · [Third-party notices](../THIRD_PARTY_NOTICES.md) · [Import verification report](assessment/siem-import-report.md) · [CI baseline report](assessment/ci-baseline-report.md) · [Integration suite report](assessment/integration-suite-report.md) · [Legacy SIEM documentation](legacy/siem/INDEX.md) (historical, not authoritative)
 - [Portfolio](product/portfolio.md)
 - [References](references.md)
