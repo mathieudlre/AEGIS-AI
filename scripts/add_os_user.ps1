@@ -1,5 +1,5 @@
 ﻿# Crée (ou remplace) un compte OpenSearch NOMINATIF pour un analyste (lot 4, ADR-0006),
-# pour OpenSearch Dashboards (http://localhost:5601), avec l'un des rôles :
+# pour OpenSearch Dashboards (http://localhost:15601), avec l'un des rôles :
 #   soc_analyst  : lecture des événements, alertes, santé et actions SOAR ;
 #   soc_engineer : idem + lecture du journal d'audit (siem-audit).
 # Le compte « admin » reste réservé à l'administration.
@@ -30,4 +30,4 @@ if (-not $password) {
 }
 $body = @{ password = $password; backend_roles = @($Role); description = "Analyste ($Role), créé par add_os_user.ps1" } | ConvertTo-Json -Compress
 Assert-SiemOk (Invoke-SiemOpenSearch 'PUT' $path $body) "création de $Name"
-Write-Host "compte OpenSearch $Name ($Role) prêt : http://localhost:5601"
+Write-Host "compte OpenSearch $Name ($Role) prêt : http://localhost:15601"

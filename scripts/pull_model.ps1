@@ -11,9 +11,9 @@ Set-Location (Join-Path $PSScriptRoot '..')
 if (-not $Model) { try { $Model = Get-SiemEnvValue 'AI_LLM_MODEL' } catch { $Model = '' } }
 if (-not $Model) { $Model = 'qwen3:4b' }
 $image = (Select-String -Path docker-compose.yml -Pattern '^\s+image: (ollama/ollama:\S+)').Matches[0].Groups[1].Value
-Write-Host "Téléchargement de $Model avec $image (volume siem-lab_ollama-models)"
-docker volume create siem-lab_ollama-models | Out-Null
+Write-Host "Téléchargement de $Model avec $image (volume aegis_ollama-models)"
+docker volume create aegis_ollama-models | Out-Null
 $script = "ollama serve >/dev/null 2>&1 & sleep 3; ollama pull '$Model' && ollama show '$Model' && ollama list"
-docker run --rm -v siem-lab_ollama-models:/root/.ollama --entrypoint sh $image -c $script 2>$null
+docker run --rm -v aegis_ollama-models:/root/.ollama --entrypoint sh $image -c $script 2>$null
 if ($LASTEXITCODE -ne 0) { throw "échec du téléchargement de $Model" }
 Write-Host "Modèle prêt. Démarrage : docker compose --profile ai up -d" -ForegroundColor Green

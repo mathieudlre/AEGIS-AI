@@ -19,8 +19,8 @@
 #   siem-init, certs-init   64 Mo chacun (s'arrêtent après l'initialisation)
 #
 # Réseaux :
-#   siem-backend : services du SIEM
-#   siem-lab     : victimes + attaquant, "internal" (aucun accès Internet) ;
+#   siem         : services du SIEM
+#   lab          : victimes + attaquant, "internal" (aucun accès Internet) ;
 #                  seuls Vector (logs) et siem-soar (agents) sont reliés aux deux réseaux.
 #   victim-web, lab-firewall et suricata partagent l'espace réseau de
 #   victim-linux (network_mode: service:victim-linux) : même IP, ils voient
@@ -28,7 +28,7 @@
 #
 # Tous les ports sont liés à 127.0.0.1 : rien n'est exposé sur ton réseau.
 # =============================================================================
-name: siem-lab
+name: aegis
 
 # Durcissement des services maison (phase 7) : utilisateur non root (image), aucune
 # capacité Linux, pas d'élévation de privilèges (setuid). Pas de read_only : Compose
@@ -52,8 +52,7 @@ services:
   # ---------------------------------------------------------------------------
   certs-init:
     build: ./config/init
-    image: siem-lab/init:dev
-    container_name: siem-certs-init
+    image: aegis/init:${AEGIS_TAG:-dev}
     entrypoint: ["/certs.sh"]
     volumes:
       - certs:/certs
@@ -65,8 +64,7 @@ services:
   # Préparation des volumes (one-shot, root) : le dépôt de snapshots doit appartenir
   # à l'utilisateur d'OpenSearch (uid 1000) avant son démarrage (lot 2).
   storage-init:
-    image: siem-lab/init:dev
-    container_name: siem-storage-init
+    image: aegis/init:${AEGIS_TAG:-dev}
     entrypoint: ["/volumes.sh"]
     volumes:
       - snapshots:/snapshots
@@ -84,7 +82,6 @@ services:
   # ---------------------------------------------------------------------------
   opensearch:
     image: opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
-    container_name: siem-opensearch
     security_opt: ["no-new-privileges:true"]
     environment:
       - cluster.name=siem-lab
@@ -113,7 +110,7 @@ services:
         read_only: true
         volume: { subpath: opensearch }
     ports:
-      - "127.0.0.1:9200:9200"
+      - "127.0.0.1:${AEGIS_OPENSEARCH_PORT:-19200}:9200"
     networks: [siem, siem-ai]   # siem-ai : réseau interne du profil « ai » (lot 11)
     depends_on:
       certs-init:
@@ -133,7 +130,6 @@ services:
 
   opensearch-dashboards:
     image: opensearchproject/opensearch-dashboards:3.10.0@sha256:e4370aec7ab2eef7b99678101d0fa0c686669f3d85817bfefc97f5822ac05393
-    container_name: siem-dashboards
     security_opt: ["no-new-privileges:true"]
     environment:
       - OPENSEARCH_HOSTS=["https://opensearch:9200"]
@@ -151,7 +147,7 @@ services:
         volume: { subpath: public }
     mem_limit: 1g
     ports:
-      - "127.0.0.1:5601:5601"
+      - "127.0.0.1:${AEGIS_DASHBOARDS_PORT:-15601}:5601"
     networks: [siem]
     depends_on:
       siem-init:
@@ -170,7 +166,6 @@ services:
   # ---------------------------------------------------------------------------
   nats:
     image: nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
-    container_name: siem-nats
     security_opt: ["no-new-privileges:true"]
     command: ["-c", "/etc/nats/nats-server.conf"]
     environment:
@@ -191,8 +186,8 @@ services:
         read_only: true
         volume: { subpath: nats }
     ports:
-      - "127.0.0.1:4222:4222"   # clients (moteur Rust lancé hors Docker pendant le dev)
-      - "127.0.0.1:8222:8222"   # monitoring HTTP
+      - "127.0.0.1:${AEGIS_NATS_PORT:-14222}:4222"   # clients (moteur Rust lancé hors Docker pendant le dev)
+      - "127.0.0.1:${AEGIS_NATS_MONITOR_PORT:-18222}:8222"   # monitoring HTTP
     networks: [siem, siem-ai]
     depends_on:
       certs-init:
@@ -210,8 +205,7 @@ services:
   # ---------------------------------------------------------------------------
   siem-init:
     build: ./config/init
-    image: siem-lab/init:dev
-    container_name: siem-init
+    image: aegis/init:${AEGIS_TAG:-dev}
     environment:
       - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD:?définir OPENSEARCH_ADMIN_PASSWORD dans .env}
       - OPENSEARCH_VECTOR_PASSWORD=${OPENSEARCH_VECTOR_PASSWORD:?définir OPENSEARCH_VECTOR_PASSWORD dans .env}
@@ -251,7 +245,6 @@ services:
   # ---------------------------------------------------------------------------
   vector:
     image: timberio/vector:0.64.0-debian@sha256:7082f74b3b403057f75fdde4233a61e91c665b3c94106cd1792b86c2a5042a63
-    container_name: siem-vector
     security_opt: ["no-new-privileges:true"]
     command: ["--config", "/etc/vector/conf.d/*.yaml"]
     environment:
@@ -274,8 +267,8 @@ services:
       - suricata-logs:/var/log/suricata:ro
     mem_limit: 256m
     ports:
-      - "127.0.0.1:8686:8686"   # API Vector (/health, `vector top`)
-      - "127.0.0.1:8080:8080"   # entrée de rejeu (siemctl replay), authentifiée
+      - "127.0.0.1:${AEGIS_VECTOR_API_PORT:-18686}:8686"   # API Vector (/health, `vector top`)
+      - "127.0.0.1:${AEGIS_REPLAY_PORT:-18080}:8080"   # entrée de rejeu (siemctl replay), authentifiée
     networks:
       siem: {}
       lab: {}
@@ -295,8 +288,7 @@ services:
   # ---------------------------------------------------------------------------
   siem-engine:
     build: ./engine
-    image: siem-lab/engine:dev
-    container_name: siem-engine
+    image: aegis/engine:${AEGIS_TAG:-dev}
     <<: *hardened
     environment:
       - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
@@ -333,7 +325,7 @@ services:
       - ./rules:/etc/siem/rules:ro         # règles modifiables sans reconstruire l'image
     mem_limit: 256m
     ports:
-      - "127.0.0.1:9100:9100"   # métriques Prometheus
+      - "127.0.0.1:${AEGIS_ENGINE_PORT:-19100}:9100"   # métriques Prometheus
     networks: [siem]
     depends_on:
       siem-init:
@@ -355,8 +347,7 @@ services:
       context: ./engine
       args:
         BIN: siem-notify
-    image: siem-lab/notify:dev
-    container_name: siem-notify
+    image: aegis/notify:${AEGIS_TAG:-dev}
     <<: *hardened
     environment:
       - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
@@ -376,11 +367,11 @@ services:
       - EMAIL_MIN_LEVEL=${EMAIL_MIN_LEVEL:-high}
       - NOTIFY_GROUP_WAIT_SECS=${NOTIFY_GROUP_WAIT_SECS:-15}
       - NOTIFY_GROUP_INTERVAL_SECS=${NOTIFY_GROUP_INTERVAL_SECS:-600}
-      - DASHBOARDS_URL=http://localhost:5601
+      - DASHBOARDS_URL=http://localhost:${AEGIS_DASHBOARDS_PORT:-15601}
       - METRICS_ADDR=0.0.0.0:9101
       # Alertes d'exploitation (lot 2) : lues dans Prometheus toutes les 30 s
       - PROMETHEUS_URL=http://prometheus:9090
-      - PROMETHEUS_UI_URL=http://localhost:9090
+      - PROMETHEUS_UI_URL=http://localhost:${AEGIS_PROMETHEUS_PORT:-19090}
       - PLATFORM_POLL_SECS=30
     secrets:
       - nats_notifier_password
@@ -393,7 +384,7 @@ services:
         volume: { subpath: notify }
     mem_limit: 64m
     ports:
-      - "127.0.0.1:9101:9101"   # métriques Prometheus du notificateur
+      - "127.0.0.1:${AEGIS_NOTIFY_PORT:-19101}:9101"   # métriques Prometheus du notificateur
     networks: [siem]
     depends_on:
       siem-init:
@@ -415,8 +406,7 @@ services:
       context: ./engine
       args:
         BIN: siem-soar
-    image: siem-lab/soar:dev
-    container_name: siem-soar
+    image: aegis/soar:${AEGIS_TAG:-dev}
     <<: *hardened
     environment:
       - NATS_URL=tls://nats:4222        # TLS mutuel (lot 3, ADR-0007)
@@ -459,7 +449,7 @@ services:
       - ./playbooks:/etc/siem/playbooks:ro
     mem_limit: 64m
     # Aucun port publié (lot 6b) : l'API interne (9102) n'accepte que siem-api, en mTLS.
-    # Les analystes passent par siem-api (http://localhost:9104).
+    # Les analystes passent par siem-api (http://localhost:19104).
     networks:
       siem: {}
       lab: {}                   # pour joindre les agents (victim-linux:7070)
@@ -484,7 +474,6 @@ services:
   # ---------------------------------------------------------------------------
   postgres:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-    container_name: siem-postgres
     security_opt: ["no-new-privileges:true"]
     environment:
       - POSTGRES_DB=siem
@@ -511,7 +500,6 @@ services:
   # Sauvegarde logique quotidienne de PostgreSQL (lot 6b) : pg_dump -> volume pg-backups
   pg-backup:
     image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-    container_name: siem-pg-backup
     <<: *hardened
     user: "70:70"                     # utilisateur postgres de l'image, sans capacité
     # pas de read_only : Compose ne monte un secret issu de .env que dans un
@@ -546,8 +534,7 @@ services:
       context: ./engine
       args:
         BIN: siem-api
-    image: siem-lab/api:dev
-    container_name: siem-api-migrate
+    image: aegis/api:${AEGIS_TAG:-dev}
     <<: *hardened
     command: ["migrate"]
     environment:
@@ -565,8 +552,7 @@ services:
     logging: *default-logging
 
   siem-api:
-    image: siem-lab/api:dev
-    container_name: siem-api
+    image: aegis/api:${AEGIS_TAG:-dev}
     <<: *hardened
     environment:
       - PG_HOST=postgres
@@ -612,7 +598,7 @@ services:
         volume: { subpath: api }
     mem_limit: 64m
     ports:
-      - "127.0.0.1:9104:9104"   # API et interface de triage (authentifiées)
+      - "127.0.0.1:${AEGIS_API_PORT:-19104}:9104"   # API et interface de triage (authentifiées)
     networks: [siem, siem-control, siem-ai]   # siem-ai : assistant SOC (lot 12)
     depends_on:
       siem-api-migrate:
@@ -637,8 +623,7 @@ services:
     build:
       context: ./ai
       target: runtime
-    image: siem-lab/ai:dev
-    container_name: siem-ai
+    image: aegis/ai:${AEGIS_TAG:-dev}
     profiles: [ai]
     <<: *hardened
     # Pas de read_only : Compose refuse les secrets « environment » sur un service en
@@ -703,7 +688,6 @@ services:
   # Le modèle est installé une fois dans le volume par ./scripts/pull_model.ps1.
   ollama:
     image: ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
-    container_name: siem-ollama
     profiles: [ai]
     <<: *hardened
     environment:
@@ -725,25 +709,23 @@ services:
     logging: *default-logging
 
   # Serveur SMTP du lab : reçoit les emails d'alerte, AUCUN n'est relayé vers
-  # l'extérieur. Interface web : http://localhost:8025
+  # l'extérieur. Interface web : http://localhost:18025
   mailpit:
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-    container_name: siem-mailpit
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
       - MP_MAX_MESSAGES=500
     mem_limit: 64m
     ports:
-      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:${AEGIS_MAILPIT_PORT:-18025}:8025"
     networks: [siem]
     restart: unless-stopped
     logging: *default-logging
 
   # Import des dashboards versionnés (dashboards/saved-objects/*.ndjson)
   dashboards-init:
-    image: siem-lab/init:dev
-    container_name: siem-dashboards-init
+    image: aegis/init:${AEGIS_TAG:-dev}
     entrypoint: ["/dashboards.sh"]
     environment:
       - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD}
@@ -761,7 +743,6 @@ services:
 
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
-    container_name: siem-prometheus
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     command:
@@ -774,7 +755,7 @@ services:
       - prometheus-data:/prometheus
     mem_limit: 256m
     ports:
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:${AEGIS_PROMETHEUS_PORT:-19090}:9090"
     networks: [siem]
     restart: unless-stopped
     logging: *default-logging
@@ -783,7 +764,6 @@ services:
   # provisionnés depuis le dépôt, lecture seule de Prometheus, aucun autre accès.
   grafana:
     image: grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2
-    container_name: siem-grafana
     profiles: [observability]
     <<: *hardened
     # Pas de read_only : Compose refuse les secrets « environment » sur un service en lecture seule
@@ -816,7 +796,7 @@ services:
       retries: 10
     mem_limit: 256m
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${AEGIS_GRAFANA_PORT:-13000}:3000"
     networks: [siem]
     restart: unless-stopped
     logging: *default-logging
@@ -829,8 +809,7 @@ services:
       context: ./lab/victim-linux
       additional_contexts:
         engine: ./engine        # sources Rust de lab-agent (compilé dans l'image)
-    image: siem-lab/victim-linux:dev
-    container_name: siem-victim-linux
+    image: aegis/victim-linux:${AEGIS_TAG:-dev}
     hostname: victim-linux
     # lab-agent pose la quarantaine nftables, dans l'espace réseau de la victime seulement
     cap_add: [NET_ADMIN]
@@ -862,7 +841,6 @@ services:
   # Capteurs et services du "serveur" victim-linux (même espace réseau)
   victim-web:
     image: nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
-    container_name: siem-victim-web
     network_mode: "service:victim-linux"
     volumes:
       - ./lab/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
@@ -878,8 +856,7 @@ services:
 
   lab-firewall:
     build: ./lab/firewall
-    image: siem-lab/firewall:dev
-    container_name: siem-lab-firewall
+    image: aegis/firewall:${AEGIS_TAG:-dev}
     network_mode: "service:victim-linux"
     cap_add: [NET_ADMIN]          # nftables + NFLOG, dans l'espace réseau de la victime seulement
     volumes:
@@ -895,8 +872,7 @@ services:
 
   suricata:
     build: ./collectors/suricata
-    image: siem-lab/suricata:dev
-    container_name: siem-suricata
+    image: aegis/suricata:${AEGIS_TAG:-dev}
     network_mode: "service:victim-linux"
     cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
     # af-packet sur eth0 de la victime ; -k none : pas de vérification des sommes de
@@ -914,8 +890,7 @@ services:
 
   attacker:
     build: ./lab/attacker
-    image: siem-lab/attacker:dev
-    container_name: siem-attacker
+    image: aegis/attacker:${AEGIS_TAG:-dev}
     hostname: attacker
     labels:
       siem.lab: "true"
@@ -926,15 +901,11 @@ services:
 
 networks:
   siem:
-    name: siem-backend
   siem-control:
-    name: siem-control
     internal: true            # plan de contrôle : aucune sortie, aucun accès depuis le lab
   lab:
-    name: siem-lab
     internal: true            # pas de passerelle vers l'extérieur
   siem-ai:
-    name: siem-ai
     internal: true            # IA (lot 11) : OpenSearch et NATS seulement, aucune sortie
 
 volumes:

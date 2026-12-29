@@ -69,6 +69,7 @@ Comments in the imported code keep their original wording. `ADR-0001` to `ADR-00
 
 ## Before running the stack
 
+- Since AEGIS-004, AEGIS shares no project, container, network, volume, image name or default host port with the original SIEM, so both can exist on one computer. `scripts/ci/check_compose.py` verifies it in CI. Do not set `COMPOSE_PROJECT_NAME` to `siem-lab`.
 - A plain `docker compose up` also starts the lab victim, its response agent and the attacker container, because they have no profile yet. AEGIS-004 changes this. The lab network is internal and SOAR stays in `dry-run`.
 - Copying `.env.example` without editing it leaves `CHANGE_ME` passwords that Compose accepts. `scripts/init_env.ps1` generates random values.
 
@@ -85,6 +86,10 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-003 | `scripts/test_vector.ps1` | Reads the Vector image from `docker-compose.yml` |
 | AEGIS-003 | `engine/Cargo.toml` and the 13 `engine/crates/*/Cargo.toml` | MIT declaration removed |
 | AEGIS-003 | `engine/deny.toml` | `private = { ignore = true }` added; comment updated |
+| AEGIS-004 | `docker-compose.yml`, `.env.example` | Project `aegis`; no fixed container or network name; images `aegis/*`; configurable host ports, default usual port + 10000 |
+| AEGIS-004 | `engine/Dockerfile`, `lab/victim-linux/Dockerfile` | BuildKit caches named `aegis-*`, no longer shared with SIEM builds |
+| AEGIS-004 | `engine/crates/siemctl/src/main.rs`, `engine/crates/siem-api/static/index.html`, `config/`, `dashboards/`, `scripts/add_os_user.ps1`, `scripts/lib/SiemUsers.ps1`, `scripts/pull_model.ps1` | Default ports, links, comments and volume name follow the new names |
+| AEGIS-004 | 18 `scripts/check_*.ps1`, `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 
 ## History rewrite
 

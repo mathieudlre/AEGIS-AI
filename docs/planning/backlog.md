@@ -73,9 +73,10 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Progress: local baseline recorded in the [report](../assessment/ci-baseline-report.md). The first CI run passed, except `pip-audit`. The MIT declaration was removed with owner approval. Open: Pillow 13.1.0, Dependabot in a separate pull request.
 
 ## AEGIS-004 — Linux integration suite and profiles
-- Status: TODO; milestone: M1; dependencies: AEGIS-003
+- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-003 (the owner approved starting before its merge, on 2026-12-28)
 - Scope: Replace the `check_*.ps1` scripts with a Linux suite. Define Compose profiles for core, AI, observability and lab. Move the Compose files and merge the starter folders as described in the [architecture](../architecture/system.md). Replace the OTRF downloads used by the old checks.
 - Acceptance: A synthetic brute-force scenario runs end to end in CI. Each old check is mapped to a new test or a written reason. The lab profile is isolated and no longer starts by default.
+- Progress: isolation from the original SIEM stack is implemented and checked on the rendered configuration. No AEGIS service has been started yet. The old checks refuse to run until they are replaced.
 
 ## AEGIS-005 — Stable event and alert identity
 - Status: TODO; milestone: M1; dependencies: AEGIS-004

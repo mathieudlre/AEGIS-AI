@@ -8,6 +8,7 @@
 # Comptes nominatifs TEMPORAIRES (supprimés à la fin). L'incident de test est clos
 # avec le motif « vérification check_incidents.ps1 ».
 # Usage : ./scripts/check_incidents.ps1   (stack démarrée ; 15 min après un autre bruteforce)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')

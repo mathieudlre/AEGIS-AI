@@ -13,6 +13,7 @@
 # Toutes les actions sont défaites à la fin (nettoyage de secours si une étape échoue).
 # Usage : ./scripts/check_phase6.ps1   (stack démarrée ; 15 min entre deux exécutions :
 #         c'est le délai de silence des corrélations de bruteforce après un déclenchement)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'   # voir check_phase1.ps1 (stderr natif sous PS 5.1)
 Set-Location (Join-Path $PSScriptRoot '..')
 

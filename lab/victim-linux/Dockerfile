@@ -15,8 +15,8 @@ FROM rust:1.100.1-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e28
 WORKDIR /src
 COPY --from=engine Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY --from=engine crates ./crates
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/src/target,sharing=locked \
+RUN --mount=type=cache,id=aegis-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=aegis-cargo-target,target=/src/target,sharing=locked \
     cargo build --release --locked -p lab-agent \
  && cp target/release/lab-agent /usr/local/bin/lab-agent
 

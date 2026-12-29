@@ -173,7 +173,7 @@ Add-Markdown 'siem-v-health-help' 'Lire ce tableau de bord' @'
 
 **Retard de consommation** : messages en attente dans NATS que le moteur n'a pas encore traités. Il doit rester proche de 0 ; s'il grimpe, le moteur ne suit plus.
 
-Métriques détaillées : [Prometheus](http://localhost:9090) · [métriques du moteur](http://localhost:9100/metrics) · [notifications](http://localhost:9101/metrics) · [emails (Mailpit)](http://localhost:8025)
+Métriques détaillées : [Prometheus](http://localhost:19090) · [métriques du moteur](http://localhost:19100/metrics) · [notifications](http://localhost:19101/metrics) · [emails (Mailpit)](http://localhost:8025)
 '@
 Add-Dashboard 'siem-health' 'SIEM — Santé de la pipeline' 'Collecte, débit, retard et état du moteur' @(
     @('siem-v-last-event-by-source', 'visualization', 0, 0, 24, 18), @('siem-v-health-help', 'visualization', 24, 0, 24, 18),

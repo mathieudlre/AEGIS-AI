@@ -1,5 +1,5 @@
 # Prometheus : collecte des métriques de la pipeline (rétention : 7 jours, voir compose).
-# Requêtes utiles (http://localhost:9090) :
+# Requêtes utiles (http://localhost:19090) :
 #   rate(siem_events_received_total[1m])                 événements/s par module
 #   sum by (rule) (increase(siem_alerts_total[1h]))      alertes par règle sur 1 h
 #   histogram_quantile(0.95, rate(siem_event_lag_seconds_bucket[5m]))   latence p95

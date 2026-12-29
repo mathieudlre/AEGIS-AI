@@ -4,6 +4,7 @@
 # 'Continue' : sous Windows PowerShell 5.1, avec 'Stop', le moindre message d'une
 # commande native sur stderr (ssh, docker) devient une erreur fatale.
 # Les vérifications lèvent leurs propres exceptions (voir Test-Step).
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 

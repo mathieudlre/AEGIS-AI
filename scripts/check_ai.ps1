@@ -7,6 +7,7 @@
 #     - NATS : events.ueba seulement (pas d'alerte forgée, pas d'API JetStream) ;
 #     - réseau : aucune sortie vers Internet.
 # Usage : ./scripts/check_ai.ps1   (docker compose --profile ai up -d)
+throw 'Disabled in AEGIS: this script targets the containers and ports of the original SIEM stack. AEGIS-004 replaces it.'
 $ErrorActionPreference = 'Continue'
 Set-Location (Join-Path $PSScriptRoot '..')
 . (Join-Path $PSScriptRoot 'lib\OpenSearch.ps1')
