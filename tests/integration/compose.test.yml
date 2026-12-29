@@ -66,6 +66,7 @@ services:
         read_only: true
         volume: { subpath: admin }
       - firewall-logs:/logs/firewall
+      - suricata-logs:/logs/suricata
       - ../lab/victim-linux/auditd-replay:/auditd:ro
 
   # Creates the test accounts before the first start

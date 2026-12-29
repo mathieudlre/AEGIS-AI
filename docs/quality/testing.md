@@ -32,7 +32,7 @@ Add `ai` as a second argument to also test `siem-ai`, without the language model
 | `test_bruteforce.py` | S-04, then S-03: exact alerts in OpenSearch and the API, one incident, three simulated responses |
 | `test_init.py` | Accounts, demo passwords, permissions, templates, retention, snapshots, streams |
 | `test_rerun.py` | Same definitions and no lost event after the scripts run again |
-| `test_sources.py` | Exact events and alerts of Linux, auditd, Windows, CloudTrail, Microsoft 365 and firewall samples |
+| `test_sources.py` | Exact events and alerts of Linux, auditd, Windows, CloudTrail, Microsoft 365, web, firewall and IDS samples |
 | `test_ingestion.py` | Raw event, fingerprint, deduplication, dead letters |
 | `test_engine_before.py`, `test_engine_after.py` | One brute force that crosses an engine restart and a rule reload |
 | `test_api.py`, `test_incidents.py` | Roles, CSRF, concurrent changes, search limits, priority, assets, reports, incident life |

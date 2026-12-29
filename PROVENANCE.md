@@ -53,7 +53,7 @@ Exception approved by the owner on 2026-12-28. It covers these items only:
 - **Checked on 2026-12-28:** the archive matches the Git object of that commit. All 23 original fields match, one message being truncated by the SIEM author. The files contain no secret, e-mail address or account SID. Host and account names belong to the public lab recording.
 - **Classification:** public laboratory test data.
 - **Permitted use:** testing and validation only. Never execute the embedded command lines. Never send these events to an external LLM provider.
-- **Downloads are not covered:** `scripts/fetch_datasets.ps1` downloads two full OTRF datasets, and `scripts/check_phase3.ps1` calls it when they are missing. Do not run either script in AEGIS until AEGIS-004 replaces them.
+- **Downloads are not covered:** AEGIS-004 removed the scripts that downloaded two full OTRF datasets. Do not download them for AEGIS.
 
 All other samples are described as synthetic by the SIEM. A pattern search for public IP addresses, e-mail addresses, user paths and the owner's name found only example domains, documentation or test constants, and fictitious users.
 
@@ -92,8 +92,9 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-004 | `docker-compose.yml`, `docker-compose.ai-remote.yml` | Moved to `deploy/`; relative paths start with `../`. `COMPOSE_FILE` in `.env.example`, `.github/workflows/ci.yml`, `scripts/pull_model.ps1`, `scripts/test_vector.ps1` and comments follow |
 | AEGIS-004 | `deploy/docker-compose.yml`, `.env.example` | Profiles `lab` and `observability` added; `SMTP_URL` and `AI_URL` empty by default |
 | AEGIS-004 | `deploy/docker-compose.yml` | `siem-api`, `siem-notify`, `siem-soar`, `siem-ai` and `pg-backup` run under an init process, and `pg-backup` stops on SIGTERM. Before, all five were killed after the stop delay |
-| AEGIS-004 | `scripts/check_{phase0,phase1,phase2,phase4,phase5,phase7,ingestion,engine,api,incidents,assets,search,backup,observability,ai,assistant}.ps1` | Deleted, replaced by the integration suite ([mapping](docs/assessment/legacy-checks-mapping.md)) |
-| AEGIS-004 | `scripts/check_phase3.ps1`, `scripts/check_phase6.ps1`, `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
+| AEGIS-004 | `scripts/check_{phase0,phase1,phase2,phase4,phase5,phase7,ingestion,engine,phase3,api,incidents,assets,search,backup,observability,ai,assistant}.ps1` | Deleted, replaced by the integration suite ([mapping](docs/assessment/legacy-checks-mapping.md)) |
+| AEGIS-004 | `scripts/fetch_datasets.ps1` | Deleted with its download of OTRF datasets; `tests/samples/windows/lsass_dump.json` is synthetic |
+| AEGIS-004 | `scripts/check_phase6.ps1`, `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 
 ## History rewrite
 
