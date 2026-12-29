@@ -7,13 +7,13 @@ Windows 11, Docker Desktop with 16 GB, Linux AMD64 containers. The original SIEM
 
 | Check | Result |
 |---|---|
-| Required suite, from a clean clone | @SUITE@ |
-| Suite with the optional AI part, without the language model | 44 of 44 steps |
-| Suite on a copy with four deliberate defects | @NEGATIVE@ |
-| Self-test of the control scripts | @SELF@ |
+| Required suite, from a clean clone | 39 of 39 steps, 86 tests |
+| Suite with the optional AI part, without the language model | 43 of 43 steps, 87 tests |
+| Suite on a copy with four deliberate defects | Refused. Brute-force threshold, NATS on the lab network, API without init process and hidden dump failure: each one made its own steps fail, 6 in all. Run before the review corrections |
+| Self-test of the control scripts | 184 checks, 0 failed |
 | Memory of the test containers at the end | About 2.7 GiB, of which 1.9 for OpenSearch (measured) |
 | Containers of the original SIEM | 24, unchanged after every run |
-| Rollback in a disposable clone | @ROLLBACK@ |
+| Rollback in a disposable clone | Reverting every commit since `651b857` gives exactly the same tree |
 
 Not run again: Rust, Python, Vector, Prometheus and Sigma suites. The files they test did not change since their last run on this branch or in AEGIS-003.
 
