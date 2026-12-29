@@ -255,6 +255,30 @@ jobs:
               [ -z "$(ls -A /backups)" ] || { ls -la /backups; exit 1; }
               echo "OK: failure reported, no file"'
 
+  # Starts the stack in a disposable project, without any published port. The AI
+  # part is optional and not run here. See docs/quality/testing.md.
+  integration:
+    name: Integration (core, S-03, S-04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Memory and disk before
+        run: free -h && df -h /
+      - name: Integration suite
+        run: bash scripts/ci/integration.sh "$RUNNER_TEMP/it"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: |
+          df -h /
+          {
+            echo '| Step | Exit code |'
+            echo '|---|---|'
+            awk -F'\t' '{ print "| " $1 " | " $2 " |" }' "$RUNNER_TEMP"/it/*/results.tsv
+          } >> "$GITHUB_STEP_SUMMARY"
+
   secrets:
     name: Secrets in history and tree (gitleaks)
     runs-on: ubuntu-24.04

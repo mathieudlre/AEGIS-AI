@@ -1,0 +1,40 @@
+# Integration suite report
+
+Issue: AEGIS-004. Date: 2026-12-28. Status: complete locally, not run on GitHub yet.
+
+## Results
+Windows 11, Docker Desktop with 16 GB, Linux AMD64 containers. The original SIEM was running at the same time, so durations are not benchmarks.
+
+| Check | Result |
+|---|---|
+| Required suite, from a clean clone | @SUITE@ |
+| Suite with the optional AI part, without the language model | 44 of 44 steps |
+| Suite on a copy with four deliberate defects | @NEGATIVE@ |
+| Self-test of the control scripts | @SELF@ |
+| Memory of the test containers at the end | About 2.7 GiB, of which 1.9 for OpenSearch (measured) |
+| Containers of the original SIEM | 24, unchanged after every run |
+| Rollback in a disposable clone | @ROLLBACK@ |
+
+Not run again: Rust, Python, Vector, Prometheus and Sigma suites. The files they test did not change since their last run on this branch or in AEGIS-003.
+
+## CI job
+`Integration (core, S-03, S-04)`, 30-minute limit. Estimate for a GitHub runner: 12 to 18 minutes, 4.5 GiB of memory and 12 GB of disk, mostly for images. The job prints memory and disk use, so the first run replaces this estimate. The job must be added to the protection of `main`, with owner approval.
+
+## Findings
+
+| Finding | Status |
+|---|---|
+| `siem-api`, `siem-notify`, `siem-soar`, `siem-ai` and `pg-backup` ignored the stop signal and were killed | Fixed in Compose with an init process |
+| `siem-api`, `siem-notify` and `siem-soar` still do not finish their current work on stop | Open, see the [assessment](siem-assessment.md) |
+| The lab network can reach the Vector API (8686) and the metrics of Vector (9598) and `siem-soar` (9103) without a password | Open, no issue assigned. The lab is local only |
+| The alert ID depends on the NATS sequence (S1) | AEGIS-005; NATS was not recreated here |
+
+## Not covered
+- Real response actions, see the [mapping](legacy-checks-mapping.md#response-actions).
+- Answers of the language model: AEGIS-013.
+- Suricata, lab firewall and attacker: configuration only.
+- `scripts/run_bench.ps1` and `scripts/simulate_attacks.sh` refuse to run and have no replacement.
+- Rejecting `CHANGE_ME` passwords at startup: approved as a separate issue, to finish before AEGIS-015.
+
+## Rollback
+Revert the commits of the branch, or the merge commit once merged. Nothing is deployed and no data format changed. Before a rollback, run `docker compose --profile '*' down` in AEGIS: earlier versions use the names of the original SIEM and must not be started next to it.
