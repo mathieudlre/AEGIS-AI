@@ -1,22 +1,13 @@
 # =============================================================================
 # SIEM hybride de lab
 #
-# Budget mémoire (phase 7) : ~6,4 Go
-#   opensearch            3072 Mo (heap 1536 Mo)
-#   opensearch-dashboards 1024 Mo
-#   suricata               768 Mo (règles ET Open chargées en mémoire)
-#   nats                   256 Mo
-#   vector                 256 Mo
-#   siem-engine            256 Mo (moteur Rust)
-#   siem-notify             64 Mo (notifications Rust)
-#   siem-soar               64 Mo (réponse Rust)
-#   mailpit                 64 Mo (SMTP du lab)
-#   prometheus             256 Mo
-#   victim-linux           128 Mo (avec lab-agent)
-#   victim-web (nginx)      64 Mo
-#   lab-firewall            64 Mo
-#   attacker                64 Mo
-#   siem-init, certs-init   64 Mo chacun (s'arrêtent après l'initialisation)
+# Profiles (checked by scripts/ci/check_compose.py), with the sum of the memory
+# limits of the services that keep running. Core alone: docker compose up -d
+#   (none)          4.5 GiB   collection, detection, API, SOAR (dry-run), Prometheus
+#   observability  +1.3 GiB   OpenSearch Dashboards, Grafana
+#   ai             +6.5 GiB   siem-ai, Ollama; also set AI_URL in .env
+#   lab            +1.1 GiB   victims, lab-agent, Suricata, attacker, Mailpit;
+#                             set SMTP_URL in .env to receive e-mails in Mailpit
 #
 # Réseaux :
 #   siem         : services du SIEM
@@ -130,6 +121,7 @@ services:
 
   opensearch-dashboards:
     image: opensearchproject/opensearch-dashboards:3.10.0@sha256:e4370aec7ab2eef7b99678101d0fa0c686669f3d85817bfefc97f5822ac05393
+    profiles: [observability]
     security_opt: ["no-new-privileges:true"]
     environment:
       - OPENSEARCH_HOSTS=["https://opensearch:9200"]
@@ -357,7 +349,7 @@ services:
       - NATS_KEY_FILE=/etc/siem/tls/client.key
       - NATS_PASSWORD_FILE=/run/secrets/nats_notifier_password
       - DISCORD_WEBHOOK_URL_FILE=/run/secrets/discord_webhook_url   # vide = journal seulement
-      - SMTP_URL=${SMTP_URL:-smtp://mailpit:1025}
+      - SMTP_URL=${SMTP_URL-}   # empty = no e-mail; lab: smtp://mailpit:1025
       - ALERT_EMAIL_FROM=${ALERT_EMAIL_FROM:-siem-lab@lab.example}
       - ALERT_EMAIL_TO=${ALERT_EMAIL_TO:-soc@lab.example}
       - NOTIFY_MIN_LEVEL=${NOTIFY_MIN_LEVEL:-medium}
@@ -576,8 +568,8 @@ services:
       - INTERNAL_CLIENT=siem-soar
       - INCIDENT_RULES_FILE=/etc/siem/incidents/grouping.yml   # regroupement en incidents (lot 7)
       - ASSETS_FILE=/etc/siem/assets/assets.yml   # inventaire et criticité des actifs (lot 13b)
-      # Assistant SOC (lot 12, profil « ai ») : siem-ai par TLS mutuel ; vide = désactivé
-      - AI_URL=${AI_URL-https://siem-ai:9110}
+      # Assistant SOC (lot 12, profil « ai ») : siem-ai par TLS mutuel ; vide = désactivé (défaut)
+      - AI_URL=${AI_URL-}
       - AI_MAX_PER_MINUTE=${AI_MAX_PER_MINUTE:-6}
       - API_ADDR=0.0.0.0:9104
       - METRICS_ADDR=0.0.0.0:9105
@@ -712,6 +704,7 @@ services:
   # l'extérieur. Interface web : http://localhost:18025
   mailpit:
     image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    profiles: [lab]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -726,6 +719,7 @@ services:
   # Import des dashboards versionnés (dashboards/saved-objects/*.ndjson)
   dashboards-init:
     image: aegis/init:${AEGIS_TAG:-dev}
+    profiles: [observability]
     entrypoint: ["/dashboards.sh"]
     environment:
       - OPENSEARCH_ADMIN_PASSWORD=${OPENSEARCH_ADMIN_PASSWORD}
@@ -810,6 +804,7 @@ services:
       additional_contexts:
         engine: ../engine        # sources Rust de lab-agent (compilé dans l'image)
     image: aegis/victim-linux:${AEGIS_TAG:-dev}
+    profiles: [lab]
     hostname: victim-linux
     # lab-agent pose la quarantaine nftables, dans l'espace réseau de la victime seulement
     cap_add: [NET_ADMIN]
@@ -841,6 +836,7 @@ services:
   # Capteurs et services du "serveur" victim-linux (même espace réseau)
   victim-web:
     image: nginx:1.31.0-alpine@sha256:2f07d83bf561b506400dc183b1b2003803e39efbd22451f848adaba14d28c7c7
+    profiles: [lab]
     network_mode: "service:victim-linux"
     volumes:
       - ../lab/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
@@ -857,6 +853,7 @@ services:
   lab-firewall:
     build: ../lab/firewall
     image: aegis/firewall:${AEGIS_TAG:-dev}
+    profiles: [lab]
     network_mode: "service:victim-linux"
     cap_add: [NET_ADMIN]          # nftables + NFLOG, dans l'espace réseau de la victime seulement
     volumes:
@@ -873,6 +870,7 @@ services:
   suricata:
     build: ../collectors/suricata
     image: aegis/suricata:${AEGIS_TAG:-dev}
+    profiles: [lab]
     network_mode: "service:victim-linux"
     cap_add: [NET_ADMIN, NET_RAW, SYS_NICE]
     # af-packet sur eth0 de la victime ; -k none : pas de vérification des sommes de
@@ -891,6 +889,7 @@ services:
   attacker:
     build: ../lab/attacker
     image: aegis/attacker:${AEGIS_TAG:-dev}
+    profiles: [lab]
     hostname: attacker
     labels:
       siem.lab: "true"

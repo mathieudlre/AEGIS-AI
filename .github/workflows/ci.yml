@@ -220,6 +220,14 @@ jobs:
           docker compose --env-file .env.example --profile ai --profile observability config --quiet
           AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
             docker compose --env-file .env.example -f deploy/docker-compose.yml -f deploy/docker-compose.ai-remote.yml --profile ai config --quiet
+      - name: Each profile starts exactly its services; the lab is never a default
+        shell: bash # pipefail: a failed "config" must fail the step
+        run: |
+          docker compose --env-file .env.example config --format json | python3 -I scripts/ci/check_compose.py core
+          for profile in ai observability lab; do
+            docker compose --env-file .env.example --profile "$profile" config --format json |
+              python3 -I scripts/ci/check_compose.py "$profile"
+          done
       - name: No name, volume, image or port is shared with the original SIEM stack
         shell: bash # pipefail: a failed "config" must fail the step
         run: |
