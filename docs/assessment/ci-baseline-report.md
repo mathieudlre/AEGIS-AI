@@ -103,6 +103,22 @@ Rounded up per job, this is 22 minutes. A search of the logs found no OTRF event
 
 An earlier attempt did not start, because the private repository had used up its monthly quota. Standard runners are free for public repositories.
 
+## Current CI state
+
+Run [52342471919](https://github.com/mathieudlre/AEGIS-AI/actions/runs/52342471919) on 2026-12-28, commit `651b857`, after the history rewrite and the removal of the MIT declaration. **10 of 11 jobs passed.** The counts below were read in the job logs.
+
+| Job | Duration | Evidence |
+|---|---:|---|
+| Rust | 76 s | 205 reported as passed, 14 of them skipped without a database |
+| `siem-api` on PostgreSQL | 66 s | 49 passed; 14 of 14 proven |
+| Dependencies | 28 s | Advisories, bans, licenses and sources pass; 2 exceptions valid |
+| Python | 64 s | 46 passed; 28 runtime and 5 test wheels on both architectures; **`pip-audit` fails on CVE-2026-137940 only** |
+| Prometheus | 13 s | 15 rules |
+| Vector, Compose, Gitleaks | 29 s, 17 s, 12 s | Pass |
+| Rust images, `init`, `siem-ai` | 471 s, 70 s, 57 s | Pass |
+
+The failing job is a required check, so `main` refuses the merge, for administrators too.
+
 ## Effect of removing the MIT declaration
 
 Measured on 2026-12-28 with `cargo deny check licenses` 0.22.2, on temporary copies. No manifest was changed in the repository.

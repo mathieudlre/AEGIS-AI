@@ -1,7 +1,7 @@
 # Getting started
 
 ## Current state
-The Phase 0 design is approved (2026-12-28). The SIEM snapshot is imported unchanged, but its tests have not been run here; that is AEGIS-003. The [backlog](docs/planning/backlog.md) shows the current issue.
+The Phase 0 design is approved (2026-12-28). The SIEM snapshot is imported, and CI runs its tests on pull requests ([results](docs/assessment/ci-baseline-report.md)). The [backlog](docs/planning/backlog.md) shows the current issue.
 
 ## 1. Read
 1. [SIEM assessment](docs/assessment/siem-assessment.md)
@@ -9,7 +9,7 @@ The Phase 0 design is approved (2026-12-28). The SIEM snapshot is imported uncha
 3. [Owner decisions and open questions](docs/planning/owner-decisions.md)
 
 ## 2. Before any push
-- Confirm that the GitHub repository is still **private**.
+- Remember that the GitHub repository is **public**: a push publishes the content and its history.
 - Review `git status` and the staged files.
 - Never commit secrets, real logs, Terraform state or backups.
 
