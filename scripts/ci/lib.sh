@@ -73,3 +73,13 @@ siem_snapshot() {
   # shellcheck disable=SC2086
   [ -z "$ids" ] || docker inspect --format '{{.Name}} {{.Id}} {{.State.Status}} {{.State.StartedAt}}' $ids | sort
 }
+
+# compose_run PROJECT: from now on, this run owns the resources of one disposable
+# Compose project. Any other name is refused, above all "siem-lab" and "aegis".
+compose_run() {
+  if ! [[ $1 =~ ^aegis-it-[0-9a-f]+-[0-9a-f]+$ ]]; then
+    echo "refused: '$1' is not a disposable test project" >&2
+    return 1
+  fi
+  RID=$1 LABEL_KEY=com.docker.compose.project LABEL="com.docker.compose.project=$1"
+}

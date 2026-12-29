@@ -277,8 +277,39 @@ D
   : > "$d/bad.json"; expect compose "empty input is not a pass" 2 check "$d/bad.json"
 }
 
+# Rules of the integration suite, without starting any service
+t_suite() {
+  local d="$ROOT/suite" name t="$here/../../tests/integration"; mkdir -p "$d"
+  # In a subshell: a project accepted here must not change the label of this run
+  project() { (compose_run "$1" && echo "label $LABEL"); }
+  expect suite "disposable project is accepted" 0 project aegis-it-261228-0a1b2c
+  because suite "^label com.docker.compose.project=aegis-it-261228-0a1b2c$"
+  for name in siem-lab aegis aegis-it- aegis-it-1 "" "aegis-it-1-2 siem-lab"; do
+    expect suite "project '$name' is refused" 1 project "$name"
+    because suite "is not a disposable test project"
+  done
+  printf 'import unittest\nclass T(unittest.TestCase):\n' > "$d/head"
+  : > "$d/t_none.py"
+  { cat "$d/head"; echo '    def test_a(self): pass'; } > "$d/t_pass.py"
+  { cat "$d/head"; echo '    def test_a(self): self.assertEqual(5, 4)'; } > "$d/t_fail.py"
+  { cat "$d/head"; echo '    def test_a(self): self.skipTest("later")'; } > "$d/t_skip.py"
+  { echo 'from siem import wait_until'; cat "$d/head"; echo '    def test_a(self): wait_until("five events", lambda: 4 == 5, timeout=1)'; } > "$d/t_lost.py"
+  suite() { PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$d" "${PYTHON:-python3}" "$t/run.py" "$@"; }
+  expect suite "passing test passes" 0 suite t_pass
+  because suite "ran=1 not-passed=0"
+  expect suite "zero test is a failure" 1 suite t_none
+  because suite "ran=0"
+  expect suite "failing test is a failure" 1 suite t_pass t_fail
+  because suite "ran=2 not-passed=1"
+  expect suite "skipped test is a failure" 1 suite t_pass t_skip
+  because suite "ran=2 not-passed=1"
+  expect suite "lost event is a failure" 1 suite t_lost
+  because suite "timeout after 1s: five events"
+  expect suite "missing module is a failure" 1 suite t_pass t_absent
+}
+
 siem_snapshot > "$ROOT/siem-before.txt"
-groups="vector cargo interrupt step exceptions gitleaks postgres ownership compose"
+groups="vector cargo interrupt step exceptions gitleaks postgres ownership compose suite"
 for g in $groups; do (set +e; "t_$g") > "$ROOT/results/$g.trace" 2>&1 & done
 wait
 siem_snapshot > "$ROOT/siem-after.txt"
