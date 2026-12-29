@@ -4,7 +4,7 @@
 
 AEGIS AI's first product is **AEGIS Sentinel**, an AI-assisted SOC. It evolves the owner's existing Rust SIEM with tenant isolation, local-first AI investigation and a small, reproducible cloud deployment.
 
-The SIEM snapshot is imported and its later changes are listed in [PROVENANCE.md](PROVENANCE.md). CI runs its tests on pull requests, and an [integration suite](docs/quality/testing.md#integration-suite) tests the running stack. Tenant isolation does not exist, and nothing is deployed.
+The SIEM snapshot is imported and its later changes are listed in [PROVENANCE.md](PROVENANCE.md). CI runs its tests on pull requests ([CI results](docs/assessment/ci-baseline-report.md)). The [integration suite](docs/quality/testing.md#integration-suite) tests the running stack. Tenant isolation does not exist, and nothing is deployed.
 
 ## Start here
 - [Getting started](START-HERE.md)
