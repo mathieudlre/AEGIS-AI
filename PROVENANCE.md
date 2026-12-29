@@ -60,7 +60,7 @@ All other samples are described as synthetic by the SIEM. A pattern search for p
 ## Licensing status
 
 - The SIEM declares `MIT` in `engine/Cargo.toml`, inherited by its 13 crates. It has no `LICENSE` file.
-- All `Cargo.toml` files and `engine/deny.toml` are unchanged. The effect of removing the MIT declaration was measured in AEGIS-003 ([results](docs/assessment/ci-baseline-report.md#effect-of-removing-the-mit-declaration)). Removal still needs explicit owner approval.
+- AEGIS removed that declaration on 2026-12-28 with owner approval, because the AEGIS license is undecided. `engine/deny.toml` now skips unpublished workspace crates only; third-party licenses are still checked ([results](docs/assessment/ci-baseline-report.md#effect-of-removing-the-mit-declaration)). Copies already published under the SIEM declaration are unaffected.
 - The AEGIS license is undecided until AEGIS-021. Until then, no reuse rights are granted for AEGIS. The copy already published in the SIEM repository is unaffected.
 
 ## Reading imported references
@@ -83,6 +83,8 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 | AEGIS-003 | `ai/requirements.txt`, `ai/requirements-dev.txt` | Now generated locks with hashes; direct versions moved to `.in` files, unchanged |
 | AEGIS-003 | `ai/Dockerfile` | Installs from the locks, wheels only |
 | AEGIS-003 | `scripts/test_vector.ps1` | Reads the Vector image from `docker-compose.yml` |
+| AEGIS-003 | `engine/Cargo.toml` and the 13 `engine/crates/*/Cargo.toml` | MIT declaration removed |
+| AEGIS-003 | `engine/deny.toml` | `private = { ignore = true }` added; comment updated |
 
 ## History rewrite
 
