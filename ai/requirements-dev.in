@@ -1,0 +1,3 @@
+# Test dependencies. Edit this file, then run scripts/ci/lock_python.sh.
+-c requirements.txt
+pytest==9.2.0
