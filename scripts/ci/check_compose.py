@@ -1,7 +1,7 @@
 """Refuse a Compose configuration that could touch the owner's other SIEM stack.
 
 Usage: docker compose [OPTIONS] config --format json | python3 -I check_compose.py [PROFILE]
-With PROFILE (core, ai, observability or lab), the services must also be exactly
+With PROFILE (core, accounts, ai, observability or lab), the services must also be exactly
 those of core plus that profile. "core" is a plain "docker compose up".
 With "lab" or "lab-network", the lab must be isolated too.
 With "integration WORK_DIR", check all profiles against the test mount list.
@@ -21,6 +21,7 @@ CORE = {
 }
 PROFILES = {
     "core": set(),
+    "accounts": {"siem-account", "siem-account-import"},
     "ai": {"ollama", "siem-ai"},
     "observability": {"dashboards-init", "grafana", "opensearch-dashboards"},
     "lab": {"attacker", "lab-firewall", "mailpit", "suricata", "victim-linux", "victim-web"},
@@ -71,7 +72,6 @@ def integration_mounts(work):
         ("siem-init", repo / "dashboards/ism", "/ism", True),
         ("siem-soar", repo / "rules", "/etc/siem/rules", True),
         ("siem-soar", repo / "playbooks", "/etc/siem/playbooks", True),
-        ("siemctl", work / "users.yml", "/users.yml", False),
         ("vector", repo / "collectors/vector", "/etc/vector", True),
         *lab_binds(),
     }

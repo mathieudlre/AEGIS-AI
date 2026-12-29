@@ -9,7 +9,7 @@
   "security": [{ "bearer": [] }, { "session": [] }],
   "components": {
     "securitySchemes": {
-      "bearer": { "type": "http", "scheme": "bearer", "description": "Jeton personnel créé par « siemctl user add »" },
+      "bearer": { "type": "http", "scheme": "bearer", "description": "Jeton personnel créé par « siem-api account token »" },
       "session": { "type": "apiKey", "in": "cookie", "name": "siem_session" }
     },
     "parameters": {
@@ -52,8 +52,8 @@
   },
   "paths": {
     "/api/whoami": {
-      "get": { "summary": "Identité authentifiée", "description": "Rôle minimal : viewer.",
-        "responses": { "200": { "description": "Compte et rôle" }, "401": { "$ref": "#/components/responses/Unauthorized" } } }
+      "get": { "summary": "Identité authentifiée", "description": "Droit minimal : read. Renvoie le nom, les rôles et les permissions.",
+        "responses": { "200": { "description": "Compte, rôles et permissions" }, "401": { "$ref": "#/components/responses/Unauthorized" } } }
     },
     "/api/alerts": {
       "get": { "summary": "Liste des alertes et de leur état", "description": "Rôle minimal : viewer. Tri par date décroissante.",
@@ -150,7 +150,7 @@
         "responses": { "200": { "description": "{ id, status (verified|rejected|error), reason, question, output (plan), results { total, hits }, generated_by_ai }" }, "400": { "description": "Question vide ou trop longue" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" }, "429": { "description": "Quota atteint" }, "503": { "description": "Assistant désactivé" } } }
     },
     "/api/audit/verify": {
-      "get": { "summary": "Vérifier la chaîne du journal d'audit (PostgreSQL)", "description": "Rôle minimal : admin.",
+      "get": { "summary": "Vérifier la chaîne du journal d'audit (PostgreSQL)", "description": "Droit minimal : audit.verify (rôle auditor).",
         "responses": { "200": { "description": "{ records, verified, head, intact, first_break }" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" } } }
     },
     "/api/incidents": {
@@ -242,7 +242,7 @@
         "responses": { "200": { "description": "Action, historique et approbations" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "404": { "description": "Action inconnue" } } }
     },
     "/api/actions/{id}/{verb}": {
-      "post": { "summary": "Approuver, refuser ou défaire une action de réponse", "description": "Rôle minimal : responder. Demande inscrite au journal d'audit AVANT l'appel au SOAR (503 sinon). Action sensible : deux comptes distincts.",
+      "post": { "summary": "Approuver, refuser ou défaire une action de réponse", "description": "Droit minimal : action.decide (rôle reviewer). Demande inscrite au journal d'audit AVANT l'appel au SOAR (503 sinon). Action sensible : deux comptes distincts.",
         "parameters": [{ "$ref": "#/components/parameters/ActionId" }, { "name": "verb", "in": "path", "required": true, "schema": { "type": "string", "enum": ["approve", "reject", "rollback"] } }, { "$ref": "#/components/parameters/Csrf" }],
         "responses": { "200": { "description": "Action après décision" }, "401": { "$ref": "#/components/responses/Unauthorized" }, "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "description": "Action ou décision inconnue" }, "409": { "description": "Décision refusée par le SOAR (statut, expiration, quatre yeux)" }, "503": { "description": "Journal d'audit indisponible" } } }

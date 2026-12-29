@@ -21,6 +21,8 @@ uuid = { workspace = true, features = ["v4"] }
 base64 = "0.23.1"
 sha2 = "0.11.3"
 serde-saphyr.workspace = true
+# Password prompt of `siem-api account`, same version as siemctl
+rpassword = "8.0.0"
 anyhow.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

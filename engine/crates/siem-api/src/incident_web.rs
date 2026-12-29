@@ -11,7 +11,7 @@ use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use tracing::warn;
 use uuid::Uuid;
 
@@ -33,7 +33,7 @@ pub async fn list(
     headers: HeaderMap,
     Query(q): Query<ListQuery>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/incidents").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/incidents").await {
         return r;
     }
     let status = match q.status.as_deref() {
@@ -68,7 +68,7 @@ pub async fn create(
     if let Err(r) = csrf(&headers) {
         return r;
     }
-    let user = match require(&st, &headers, Role::Analyst, "POST /api/incidents").await {
+    let user = match require(&st, &headers, Permission::Triage, "POST /api/incidents").await {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -139,7 +139,7 @@ pub async fn show(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/incidents/{id}").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/incidents/{id}").await {
         return r;
     }
     match detail(&st, id).await {
@@ -156,7 +156,7 @@ pub async fn report(
     let user = match require(
         &st,
         &headers,
-        Role::Viewer,
+        Permission::Read,
         "GET /api/incidents/{id}/report",
     )
     .await
@@ -210,7 +210,7 @@ pub struct TransitionBody {
 /// Routes POST de travail sur un incident : CSRF puis rôle `analyst`
 async fn worker(st: &AppState, headers: &HeaderMap, route: &str) -> Result<String, Response> {
     csrf(headers)?;
-    Ok(require(st, headers, Role::Analyst, route).await?.name)
+    Ok(require(st, headers, Permission::Triage, route).await?.name)
 }
 
 pub async fn transition(
@@ -247,7 +247,10 @@ pub async fn assign(
         Err(r) => return r,
     };
     if let Some(a) = &b.assignee
-        && st.gate.directory().find(a).is_none()
+        && match st.identity.find(a).await {
+            Ok(found) => found.is_none(),
+            Err(e) => return crate::web::identity_unavailable(&e),
+        }
     {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -343,7 +346,10 @@ pub async fn add_task(
         Err(r) => return r,
     };
     if let Some(a) = &b.assignee
-        && st.gate.directory().find(a).is_none()
+        && match st.identity.find(a).await {
+            Ok(found) => found.is_none(),
+            Err(e) => return crate::web::identity_unavailable(&e),
+        }
     {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -486,7 +492,7 @@ pub async fn get_evidence(
     if let Err(r) = require(
         &st,
         &headers,
-        Role::Viewer,
+        Permission::Read,
         "GET /api/incidents/{id}/evidence/{evidence_id}",
     )
     .await
@@ -539,7 +545,14 @@ pub async fn metrics(
     headers: HeaderMap,
     Query(q): Query<MetricsQuery>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/incidents/metrics").await {
+    if let Err(r) = require(
+        &st,
+        &headers,
+        Permission::Read,
+        "GET /api/incidents/metrics",
+    )
+    .await
+    {
         return r;
     }
     match idb::metrics(&st.db, q.days.unwrap_or(30)).await {

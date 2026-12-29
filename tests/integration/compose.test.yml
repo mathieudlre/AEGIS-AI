@@ -85,25 +85,6 @@ services:
       - *ca
       - ${IT_DIR}/data/addresses.txt:/addresses.txt:ro
 
-  # Creates the test accounts before the first start
-  siemctl:
-    build:
-      context: ../engine
-      args:
-        BIN: siemctl
-    image: aegis/siemctl:${AEGIS_TAG:-dev}
-    profiles: [test]
-    user: ${IT_USER}
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    network_mode: none
-    environment:
-      - SIEM_USERS_FILE=/users.yml
-      - SIEM_NEW_PASSWORD=${IT_USER_PASSWORD:?set by integration.sh}
-    volumes:
-      - ${IT_DIR}/users.yml:/users.yml
-    mem_limit: 64m
-
 networks:
   siem:
     internal: true

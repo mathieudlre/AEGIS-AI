@@ -2,15 +2,19 @@
 //!
 //!   siem-api            service : API, interface de triage, alimentation depuis NATS
 //!   siem-api migrate    applique les migrations (compte de migration, one-shot)
+//!   siem-api import-accounts [fichier]   copie le fichier d'utilisateurs dans PostgreSQL (one-shot, refuse d'écraser)
+//!   siem-api account ...                 administration des comptes (rôle siem_identity, one-shot)
 //!   siem-api healthcheck
 //!
 //! Le service tourne avec un compte PostgreSQL SANS droit de modifier le schéma ;
 //! seul le conteneur de migration utilise le compte propriétaire des tables.
 
+mod accounts;
 mod assets;
 #[macro_use]
 mod db;
 mod assist;
+mod identity;
 mod incident;
 mod incident_db;
 mod incident_web;
@@ -84,6 +88,41 @@ async fn main() -> Result<()> {
             info!("migrations appliquées");
             return Ok(());
         }
+        Some("import-accounts") => {
+            // One-shot: copies the legacy users file into PostgreSQL. Prints counts only.
+            tracing_subscriber::fmt().with_target(false).init();
+            let path = std::env::args()
+                .nth(2)
+                .unwrap_or_else(|| env_or("SIEM_USERS_FILE", "/run/secrets/siem_users"));
+            let text = std::fs::read_to_string(&path).context("reading the users file")?;
+            let file = siem_auth::users::UsersFile::parse(&text)?;
+            let opts = pg_options("PG_MIGRATE_USER", "siem_migrate", "PG_MIGRATE_PASSWORD")?;
+            let pool = db::connect_with(opts).await?;
+            let n = identity::import_users(&pool, &file).await?;
+            info!(
+                accounts = n.accounts,
+                tokens = n.tokens,
+                "accounts imported"
+            );
+            return Ok(());
+        }
+        Some("account") => {
+            // Parsed first: a wrong command never opens a connection
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            let command = accounts::Command::parse(&args)?;
+            let password = match command.needs_password() {
+                true => Some(accounts::read_password()?),
+                false => None,
+            };
+            let opts = pg_options("PG_IDENTITY_USER", "siem_identity", "PG_IDENTITY_PASSWORD")?;
+            let pool = db::connect_with(opts).await?;
+            let out = accounts::run(&pool, command, password.as_deref()).await?;
+            eprintln!("{}", out.message);
+            if let Some(t) = out.token {
+                println!("{t}");
+            }
+            return Ok(());
+        }
         _ => {}
     }
     tracing_subscriber::fmt()
@@ -108,11 +147,13 @@ async fn main() -> Result<()> {
         &secret("OPENSEARCH_PASSWORD")?,
         ca_pem.as_deref(),
     )?);
-    let users_file = PathBuf::from(env_or("SIEM_USERS_FILE", "/run/secrets/siem_users"));
-    let gate = Arc::new(siem_auth::gate::Gate::new(siem_auth::gate::load_users(
-        &users_file,
-    )));
-    tokio::spawn(siem_auth::gate::watch_users(users_file, gate.clone()));
+    let gate = Arc::new(siem_auth::gate::Gate::new());
+    let identity = identity::Identity::new(pool.clone());
+    match identity.has_accounts().await {
+        Ok(true) => {}
+        Ok(false) => warn!("aucun compte actif : importer ou créer des comptes (identity-006.md)"),
+        Err(e) => warn!("comptes non vérifiés : {e:#}"),
+    }
 
     PrometheusBuilder::new()
         .with_http_listener(env_or("METRICS_ADDR", "0.0.0.0:9105").parse::<SocketAddr>()?)
@@ -196,6 +237,7 @@ async fn main() -> Result<()> {
     let state = web::AppState {
         db: pool,
         gate,
+        identity,
         os,
         soar,
         assist,

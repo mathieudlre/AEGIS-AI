@@ -15,7 +15,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use siem_audit::{ActorType, Entry, Outcome};
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use sqlx::{PgPool, Row};
 use std::collections::BTreeMap;
 
@@ -344,7 +344,7 @@ pub async fn soc(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> Response {
-    let user = match require(&st, &headers, Role::Viewer, "GET /api/reports/soc").await {
+    let user = match require(&st, &headers, Permission::Read, "GET /api/reports/soc").await {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -396,7 +396,7 @@ pub async fn soc(
 /// `GET /api/alerts/counts` : totaux exacts pour les indicateurs de l'interface
 /// (la liste des alertes, elle, est paginée).
 pub async fn counts(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/alerts/counts").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/alerts/counts").await {
         return r;
     }
     let q = async {

@@ -18,7 +18,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use siem_audit::{ActorType, Entry, Outcome};
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use sqlx::{PgPool, Row};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
@@ -162,7 +162,7 @@ async fn run(
     if let Err(r) = csrf(headers) {
         return r;
     }
-    let user = match require(st, headers, Role::Analyst, route).await {
+    let user = match require(st, headers, Permission::AiRequest, route).await {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -309,7 +309,7 @@ pub async fn search(
         return r;
     }
     let route = "POST /api/search/assist";
-    let user = match require(&st, &headers, Role::Analyst, route).await {
+    let user = match require(&st, &headers, Permission::AiRequest, route).await {
         Ok(u) => u,
         Err(r) => return r,
     };
@@ -407,7 +407,7 @@ pub async fn list(
     headers: HeaderMap,
     Query(p): Query<ListParams>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/ai/analyses").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/ai/analyses").await {
         return r;
     }
     let rows = sqlx::query(

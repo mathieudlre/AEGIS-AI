@@ -13,7 +13,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use siem_audit::{ActorType, Entry, Outcome};
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use tracing::warn;
 
 use crate::db;
@@ -110,7 +110,7 @@ pub async fn list(
     headers: HeaderMap,
     Query(q): Query<ListQuery>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/actions").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/actions").await {
         return r;
     }
     let status = q.status.filter(|s| !s.is_empty());
@@ -127,7 +127,7 @@ pub async fn show(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/actions/{id}").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/actions/{id}").await {
         return r;
     }
     if !valid_id(&id) {
@@ -150,7 +150,7 @@ pub async fn decide(
     let user = match require(
         &st,
         &headers,
-        Role::Responder,
+        Permission::ActionDecide,
         "POST /api/actions/{id}/{verb}",
     )
     .await
@@ -170,7 +170,7 @@ pub async fn decide(
         Outcome::Success,
         ("soar_action", &id),
     )
-    .details(json!({"role": user.role.as_str()}));
+    .details(json!({"roles": user.role_names()}));
     if db::audit(&st.db, request).await.is_err() {
         return error(
             StatusCode::SERVICE_UNAVAILABLE,
