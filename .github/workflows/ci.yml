@@ -214,6 +214,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Integration mount and network policy tests
+        run: python3 -I scripts/ci/tests/test_mounts.py
+      - name: Render the integration overlay as used by the TLS check
+        run: |
+          docker compose --env-file .env.example -f deploy/docker-compose.yml \
+            -f tests/integration/compose.test.yml --profile '*' config --no-interpolate > /dev/null
       - name: Profiles and overrides
         run: |
           docker compose --env-file .env.example config --quiet

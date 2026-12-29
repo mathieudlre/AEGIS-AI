@@ -1,8 +1,22 @@
 # Integration suite report
 
-Issue: AEGIS-004. Date: 2026-12-28. Status: complete locally, not run on GitHub yet.
+Issue: AEGIS-004. Updated 2026-12-29. Integration remains gated on AEGIS-003.
 
-## Results
+## December 29 verification
+
+The [documentation run](https://github.com/mathieudlre/AEGIS-AI/actions/runs/52531324166) covers `c0cd715`. The [mount policy run](https://github.com/mathieudlre/AEGIS-AI/actions/runs/52531329362) covers `4706d58`. Neither includes the subsequent network preflight changes. The [documentation integration job](https://github.com/mathieudlre/AEGIS-AI/actions/runs/52531324166/job/162525244002) passed all 39 steps, including S-04, S-03 and the lab checks. Both Python jobs passed 46 tests and failed the separate Pillow audit tracked in AEGIS-003.
+
+The [mount policy integration job](https://github.com/mathieudlre/AEGIS-AI/actions/runs/52531329362/job/162525261668) passed 38 of 39 steps, including S-04, S-03, lab isolation and lab event ingestion. The only failure was `verified-tls`. Compose 2.38.2 parsed the colon in the required `IT_DIR` expression as a mount separator during `config --no-interpolate`. It stopped before checking the TLS settings.
+
+The long bind syntax fixes this parsing failure. The original check failed on Compose 2.38.2 and passed on 5.8.1. With the fix it passed on both versions. Within each version, the interpolated JSON remained identical for all 29 services. Two synthetic changes disabling verification in OpenSearch and Vector each failed the check as expected. The Compose validation job now renders the overlay without interpolation before the stack is needed.
+
+On top of `4706d58`, Docker Compose 5.8.1 rendered all 29 test services without starting containers. The checker accepted the unchanged configuration and refused all seven mutations individually. These introduced unauthorized namespace sharing, bridge mode, probe credentials, a second probe network, a published port, private certificates or an external route. All 15 offline policy tests passed, including independent checks on source directories, Docker API access, external providers and privileged lifecycle hooks. The Compose validation job now includes these tests.
+
+The follow-up review identified missing checks on named volumes, secrets, PID and IPC sharing, and environment variables. The checker also rejects sharing PID or IPC in the reverse direction, inherited mounts, Compose configs, unexpected lab binds, remapped token sources and lab lifecycle hooks. Six mutations of rendered configurations were each rejected for the expected reason in all three modes (`lab`, `lab-network` and `integration`). Compose 2.38.2 accepted the lab profile (20 services) and the integration configuration using the overlay from `2656921` (29 services). Both passed the local policy checker. The overlay also rendered with `--no-interpolate`. These results are local and do not replace a CI run.
+
+An independent review reproduced the namespace defect with `siem-api-migrate` sharing the network of `victim-linux`. Both lab and integration checks refused that change after the fix. The final local checks repeated all 82 Compose assertions and 25 launcher assertions successfully. These checks do not establish runtime reachability. Run the required suite again on the combined revision before sign-off.
+
+## December 28 local results
 Windows 11, Docker Desktop with 16 GB, Linux AMD64 containers. The original SIEM was running at the same time, so durations are not benchmarks.
 
 | Check | Result |
@@ -18,7 +32,7 @@ Windows 11, Docker Desktop with 16 GB, Linux AMD64 containers. The original SIEM
 Not run again: Rust, Python, Vector, Prometheus and Sigma suites. The files they test did not change since their last run on this branch or in AEGIS-003.
 
 ## CI job
-`Integration (core, S-03, S-04)`, 45-minute limit. Estimate for a GitHub runner, without any image cache: 12 to 25 minutes, 4.5 GiB of memory and 12 GB of disk, mostly for images. The job prints memory and disk use, so the first run replaces this estimate. The job must be added to the protection of `main`, with owner approval.
+`Integration (core, S-03, S-04)`, 45-minute limit. Estimate for a GitHub runner, without any image cache: 12 to 25 minutes, 4.5 GiB of memory and 12 GB of disk, mostly for images. The first mount policy job ran for 12 minutes 35 seconds including setup and cleanup. The resource figures remain estimates. The job must be added to the protection of `main`, with owner approval.
 
 ## Findings
 

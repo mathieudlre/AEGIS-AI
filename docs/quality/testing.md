@@ -45,6 +45,8 @@ Add `ai` as a second argument to also test `siem-ai`, without the language model
 The script also checks that the certificates survive a second run, that a missing or wrong password stops the initialization, that every service stops without being killed, that database tables are append-only, and that a failed PostgreSQL dump leaves no file.
 
 ### Lab
+Before any build or start, the integration check reads the rendered configuration with every profile enabled. It rejects published ports, networks with an external route, and unexpected network namespace sharing. Only `victim-web`, `suricata` and `lab-firewall` may share the network namespace of `victim-linux`. The probe must use only the lab network. The check rejects environment entries, Compose secrets and named volumes other than the read-only public CA for this probe. Run `python3 -I scripts/ci/tests/test_mounts.py` to exercise the mount and network policy without starting containers.
+
 Only `victim-linux` and `victim-web` are started. The firewall, Suricata and the attacker are checked in the rendered configuration by `scripts/ci/check_compose.py lab-network`: internal network, no host port, no privileged mode, no Docker socket.
 
 ### Brute-force scenarios
