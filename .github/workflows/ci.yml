@@ -86,6 +86,22 @@ jobs:
           PG_CONTAINER: ${{ job.services.postgres.id }}
         run: bash ../scripts/ci/check_postgres_tests.sh "$PG_CONTAINER" . ../scripts/ci/postgres_tests.txt -- cargo
 
+      - name: Verify engine recovery as the restricted service role
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          AEGIS_TEST_DATABASE_URL: postgres://siem_engine:ci-test-only@127.0.0.1:5432/siem_test_engine
+        run: |
+          set -euo pipefail
+          pg() { docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres "$@"; }
+          pg -c 'CREATE DATABASE siem_test_engine'
+          pg -c "CREATE ROLE siem_engine LOGIN PASSWORD 'ci-test-only'"
+          pg -d siem_test_engine -1 -f - < crates/siem-api/migrations/20261229000001_engine_receipts.sql
+          cargo test --offline --locked -p siem-engine -- --ignored --exact receipts::tests::receipt_recovery | tee "$RUNNER_TEMP/receipt-test.log"
+          grep -Fx 'test receipts::tests::receipt_recovery ... ok' "$RUNNER_TEMP/receipt-test.log"
+          test "$(pg -d siem_test_engine -Atc 'SELECT count(*) FROM engine_collision')" = 1
+          pg -c 'DROP DATABASE siem_test_engine'
+          pg -c 'DROP ROLE siem_engine'
+
   dependencies:
     name: Dependencies (advisories, licenses, sources, SBOM)
     runs-on: ubuntu-24.04

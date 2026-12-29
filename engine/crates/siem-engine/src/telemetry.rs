@@ -60,6 +60,8 @@ pub fn init_metrics(addr: SocketAddr) -> Result<()> {
             &[0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0, 60.0, 300.0],
         )?
         .install()?;
+    metrics::counter!("siem_identity_collisions_total").absolute(0);
+    metrics::counter!("siem_alerts_rejected_total").absolute(0);
     metrics::describe_counter!(EVENTS_RECEIVED, "Événements consommés depuis NATS");
     metrics::describe_counter!(
         EVENTS_INVALID,

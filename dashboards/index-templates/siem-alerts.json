@@ -19,13 +19,13 @@
       "properties": {
         "@timestamp": { "type": "date" },
         "message":    { "type": "text" },
-        "tags":       { "type": "keyword" },
+        "tags":       { "type": "keyword", "ignore_above": 8191 },
         "event": {
           "properties": {
-            "id":       { "type": "keyword" },
-            "kind":     { "type": "keyword" },
-            "module":   { "type": "keyword" },
-            "dataset":  { "type": "keyword" },
+            "id":       { "type": "keyword", "ignore_above": 8191 },
+            "kind":     { "type": "keyword", "ignore_above": 8191 },
+            "module":   { "type": "keyword", "ignore_above": 8191 },
+            "dataset":  { "type": "keyword", "ignore_above": 8191 },
             "severity": { "type": "long" },
             "risk_score": { "type": "float" },
             "created":  { "type": "date" }
@@ -33,41 +33,41 @@
         },
         "rule": {
           "properties": {
-            "id":          { "type": "keyword" },
-            "name":        { "type": "keyword" },
+            "id":          { "type": "keyword", "ignore_above": 8191 },
+            "name":        { "type": "keyword", "ignore_above": 8191 },
             "description": { "type": "text" },
-            "ruleset":     { "type": "keyword" },
-            "author":      { "type": "keyword" },
-            "reference":   { "type": "keyword" }
+            "ruleset":     { "type": "keyword", "ignore_above": 8191 },
+            "author":      { "type": "keyword", "ignore_above": 8191 },
+            "reference":   { "type": "keyword", "ignore_above": 8191 }
           }
         },
         "threat": {
           "properties": {
-            "framework": { "type": "keyword" },
+            "framework": { "type": "keyword", "ignore_above": 8191 },
             "technique": {
               "properties": {
-                "id": { "type": "keyword" }, "name": { "type": "keyword" }, "reference": { "type": "keyword" },
-                "subtechnique": { "properties": { "id": { "type": "keyword" }, "name": { "type": "keyword" }, "reference": { "type": "keyword" } } }
+                "id": { "type": "keyword", "ignore_above": 8191 }, "name": { "type": "keyword", "ignore_above": 8191 }, "reference": { "type": "keyword", "ignore_above": 8191 },
+                "subtechnique": { "properties": { "id": { "type": "keyword", "ignore_above": 8191 }, "name": { "type": "keyword", "ignore_above": 8191 }, "reference": { "type": "keyword", "ignore_above": 8191 } } }
               }
             },
-            "tactic": { "properties": { "id": { "type": "keyword" }, "name": { "type": "keyword" }, "reference": { "type": "keyword" } } },
+            "tactic": { "properties": { "id": { "type": "keyword", "ignore_above": 8191 }, "name": { "type": "keyword", "ignore_above": 8191 }, "reference": { "type": "keyword", "ignore_above": 8191 } } },
             "enrichments": {
               "properties": {
-                "indicator": { "properties": { "ip": { "type": "ip" }, "type": { "type": "keyword" }, "provider": { "type": "keyword" }, "confidence": { "type": "keyword" }, "description": { "type": "text" }, "reference": { "type": "keyword" } } },
-                "matched": { "properties": { "field": { "type": "keyword" }, "atomic": { "type": "keyword" } } }
+                "indicator": { "properties": { "ip": { "type": "ip" }, "type": { "type": "keyword", "ignore_above": 8191 }, "provider": { "type": "keyword", "ignore_above": 8191 }, "confidence": { "type": "keyword", "ignore_above": 8191 }, "description": { "type": "text" }, "reference": { "type": "keyword", "ignore_above": 8191 } } },
+                "matched": { "properties": { "field": { "type": "keyword", "ignore_above": 8191 }, "atomic": { "type": "keyword", "ignore_above": 8191 } } }
               }
             }
           }
         },
-        "host":    { "properties": { "name": { "type": "keyword" }, "os": { "properties": { "type": { "type": "keyword" } } } } },
-        "user":    { "properties": { "name": { "type": "keyword" }, "id": { "type": "keyword" }, "target": { "properties": { "name": { "type": "keyword" } } } } },
+        "host":    { "properties": { "name": { "type": "keyword", "ignore_above": 8191 }, "os": { "properties": { "type": { "type": "keyword", "ignore_above": 8191 } } } } },
+        "user":    { "properties": { "name": { "type": "keyword", "ignore_above": 8191 }, "id": { "type": "keyword", "ignore_above": 8191 }, "target": { "properties": { "name": { "type": "keyword", "ignore_above": 8191 } } } } },
         "source":      { "properties": { "ip": { "type": "ip" }, "port": { "type": "long" } } },
         "destination": { "properties": { "ip": { "type": "ip" }, "port": { "type": "long" } } },
         "process": {
           "properties": {
             "pid":          { "type": "long" },
-            "name":         { "type": "keyword" },
-            "executable":   { "type": "keyword" },
+            "name":         { "type": "keyword", "ignore_above": 8191 },
+            "executable":   { "type": "keyword", "ignore_above": 8191 },
             "command_line": { "type": "wildcard" }
           }
         },
@@ -75,28 +75,28 @@
           "properties": {
             "workflow": {
               "properties": {
-                "status":     { "type": "keyword" },
-                "verdict":    { "type": "keyword" },
-                "assignee":   { "type": "keyword" },
+                "status":     { "type": "keyword", "ignore_above": 8191 },
+                "verdict":    { "type": "keyword", "ignore_above": 8191 },
+                "assignee":   { "type": "keyword", "ignore_above": 8191 },
                 "version":    { "type": "long" },
                 "updated_at": { "type": "date" }
               }
             },
-            "level":              { "type": "keyword" },
-            "matched_selections": { "type": "keyword" },
-            "risk_factors":       { "type": "keyword" },
+            "level":              { "type": "keyword", "ignore_above": 8191 },
+            "matched_selections": { "type": "keyword", "ignore_above": 8191 },
+            "risk_factors":       { "type": "keyword", "ignore_above": 8191 },
             "correlation": {
               "properties": {
-                "type":       { "type": "keyword" },
+                "type":       { "type": "keyword", "ignore_above": 8191 },
                 "group":      { "type": "object", "dynamic": true },
                 "value":      { "type": "long" },
-                "timespan":   { "type": "keyword" },
+                "timespan":   { "type": "keyword", "ignore_above": 8191 },
                 "first_seen": { "type": "date" },
                 "last_seen":  { "type": "date" },
-                "rules":      { "type": "keyword" }
+                "rules":      { "type": "keyword", "ignore_above": 8191 }
               }
             },
-            "source_event_id":    { "type": "keyword" },
+            "source_event_id":    { "type": "keyword", "ignore_above": 8191 },
             "source_event":       { "type": "object", "enabled": false }
           }
         }

@@ -5,6 +5,7 @@ integration.sh started Mailpit and gave its address to siem-notify just before.
 
 import json
 import unittest
+import uuid
 from datetime import datetime, timezone
 
 from siem import Nats, http, metric, new_alerts, replay, sample, wait_until
@@ -27,7 +28,8 @@ class Notifications(unittest.TestCase):
         events = [e for e in sample("cloudtrail/disable_logging.json") if e["eventName"] in ("StopLogging", "DeleteTrail")]
         self.assertEqual((len(events), mails()), (2, []))
         grouped = counted("grouped")
-        alerts = new_alerts(lambda: [replay("cloudtrail", events) for _ in range(2)], 4)
+        burst = [{**event, "eventID": str(uuid.uuid4())} for _ in range(2) for event in events]
+        alerts = new_alerts(lambda: replay("cloudtrail", burst), 4)
         self.assertEqual(sum(a["rule"]["id"] == RULE for a in alerts), 4)
         wait_until("three alerts join the first one", lambda: counted("grouped") >= grouped + 3)
         # The group waits 15 seconds before its only mail, which counts the four alerts

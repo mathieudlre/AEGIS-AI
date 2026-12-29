@@ -7,7 +7,7 @@
 #   ./scripts/restore_postgres.ps1 -Dump siem-20261220T030000Z.dump
 #   ./scripts/restore_postgres.ps1 -Dump <fichier> -Database siem_avant_incident
 #   ./scripts/restore_postgres.ps1 -Dump <fichier> -Replace
-#       REMPLACE la base en service : siem-api et siem-soar sont arrêtés, la base siem
+#       REMPLACE la base en service : siem-engine, siem-api et siem-soar sont arrêtés, la base siem
 #       est vidée puis restaurée, et les services redémarrés. Les changements faits
 #       après la sauvegarde (triage, journal d'audit) sont PERDUS.
 #
@@ -33,13 +33,16 @@ Invoke-Pg @('test', '-s', "/backups/$Dump") | Out-Null
 
 if ($Replace) {
     Write-Host "!  -Replace : la base siem va être REMPLACÉE par $Dump." -ForegroundColor Yellow
-    docker compose stop siem-soar siem-api pg-backup 2>&1 | Out-Null
-    try {
-        # --clean : supprime puis recrée chaque objet ; le propriétaire reste siem_migrate
-        Invoke-Pg @('pg_restore', '-U', 'postgres', '-d', 'siem', '--clean', '--if-exists', '--exit-on-error', "/backups/$Dump") | Out-Null
-    } finally {
-        docker compose up -d siem-api siem-soar pg-backup 2>&1 | Out-Null
+    $objects = Invoke-Pg @('pg_restore', '--list', "/backups/$Dump")
+    foreach ($table in @('engine_receipt', 'engine_collision', 'engine_checkpoint')) {
+        if (-not ($objects -match " TABLE DATA public $table ")) { throw "Sauvegarde incompatible avec AEGIS-005 ($table absent)" }
     }
+    docker compose stop siem-engine siem-soar siem-api pg-backup 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Arrêt des services incomplet" }
+    # En cas d'échec, laisser les écrivains arrêtés.
+    Invoke-Pg @('pg_restore', '-U', 'postgres', '-d', 'siem', '--clean', '--if-exists', '--single-transaction', "/backups/$Dump") | Out-Null
+    docker compose up -d siem-api siem-soar siem-engine pg-backup 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Redémarrage incomplet" }
     Write-Host "Base siem restaurée depuis $Dump ; services redémarrés" -ForegroundColor Green
     exit 0
 }

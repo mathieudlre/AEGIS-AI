@@ -1,12 +1,6 @@
-//! Persistance de l'état du moteur dans NATS KV (lot 8, ADR-0012).
-//!
-//! Un instantané (groupes de corrélation, risque cumulé par entité, séquence du
-//! dernier événement traité) est écrit dans le bucket `CORRELATION`, clé
-//! `engine`, APRÈS l'acquittement d'un lot, au plus toutes les
-//! `STATE_SAVE_INTERVAL_SECS` secondes, et à l'arrêt propre. Au démarrage, il est
-//! rechargé : un redémarrage pendant une attaque ne fait plus oublier les
-//! fenêtres en cours. Format versionné : un instantané d'une autre version est
-//! ignoré (démarrage à vide, journalisé), jamais une cause d'échec.
+//! Miroir périodique NATS KV pour la compatibilité avec les versions précédentes.
+//! Au démarrage, PostgreSQL fait autorité dès le premier lot validé.
+//! La séquence du stream reste une mesure, jamais un critère de déduplication.
 
 use anyhow::{Context, Result};
 use async_nats::jetstream::{self, kv};
@@ -26,6 +20,8 @@ pub struct EngineSnapshot {
     pub schema_version: u32,
     /// Séquence (stream EVENTS) du dernier événement pris en compte
     pub last_seq: u64,
+    #[serde(default)]
+    pub watermark: Option<DateTime<Utc>>,
     pub saved_at: Option<DateTime<Utc>>,
     pub correlation: CorrelationSnapshot,
     pub risk: RiskSnapshot,

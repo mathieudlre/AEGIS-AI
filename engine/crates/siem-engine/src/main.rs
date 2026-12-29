@@ -3,18 +3,20 @@
 //! Garantie de livraison « au moins une fois » :
 //!   1. on récupère un lot d'événements (consommateur JetStream durable) ;
 //!   2. on évalue les règles et on construit les alertes ;
-//!   3. on écrit les alertes (OpenSearch puis NATS) ;
-//!   4. SEULEMENT ENSUITE on acquitte les messages.
+//!   3. on valide ensemble les reçus, l'état et les alertes dans PostgreSQL ;
+//!   4. on livre les alertes (OpenSearch puis NATS) avant d'acquitter les entrées.
 //!
-//! Si l'étape 3 échoue, les messages sont rendus (NAK) et seront retraités.
-//! Les identifiants d'alerte déterministes rendent ce retraitement sans doublon.
+//! Après interruption, livrer le lot sauvegardé avant toute nouvelle lecture.
+//! La déduplication JetStream est limitée à sa fenêtre de temps.
 //!
 //! Sous-commande : `siem-engine healthcheck` (sonde Docker).
 
 mod config;
+mod delivery;
 mod health;
 mod opensearch;
 mod pipeline;
+mod receipts;
 mod state;
 mod telemetry;
 mod validate;
@@ -109,18 +111,23 @@ async fn main() -> Result<()> {
         .context("création du consommateur JetStream")?;
     info!(stream = %cfg.events_stream, consumer = %cfg.consumer_name, "en attente d'événements");
 
-    // État persistant (lot 8, ADR-0012) : reprise des fenêtres de corrélation et du
-    // risque cumulé. Bucket absent ou illisible : démarrage à vide, sans échec.
+    // Miroir de compatibilité pour les installations précédentes.
     let store = match state::StateStore::open(&js, &cfg.state_bucket).await {
         Ok(s) => Some(s),
         Err(e) => {
-            warn!("état persistant indisponible ({e:#}) : corrélation en mémoire seulement");
+            warn!("miroir KV indisponible ({e:#})");
             None
         }
     };
-    if let Some(s) = &store
-        && let Some(snap) = s.load().await
-    {
+    let mut ledger = receipts::Ledger::open().await?;
+    let snapshot = match ledger.restore().await? {
+        Some(snap) => Some(snap),
+        None => match &store {
+            Some(s) => s.load().await,
+            None => None,
+        },
+    };
+    if let Some(snap) = snapshot {
         let saved_at = snap.saved_at;
         let (kept, dropped, entities) = pipeline.restore(snap);
         info!(
@@ -151,15 +158,10 @@ async fn main() -> Result<()> {
             () = &mut shutdown => {
                 // Un lot interrompu n'est pas acquitté : il sera redistribué.
                 info!("arrêt demandé");
-                if let Some(s) = &store {
-                    match s.save(&pipeline.snapshot()).await {
-                        Ok(n) => info!(bytes = n, last_seq = pipeline.last_seq(), "état de corrélation sauvegardé à l'arrêt"),
-                        Err(e) => warn!("sauvegarde de l'état à l'arrêt : {e:#}"),
-                    }
-                }
+                // Le lot interrompu peut encore être en transaction.
                 break;
             }
-            result = process_batch(&consumer, &js, &mut pipeline, &opensearch, &cfg) => {
+            result = process_batch(&consumer, &js, &mut pipeline, &mut ledger, &opensearch, &cfg) => {
                 match result {
                     Ok((events, alerts)) => {
                         window.add(events, alerts);
@@ -208,10 +210,8 @@ async fn main() -> Result<()> {
                             }
                         }
                     }
-                    Err(e) => {
-                        error!("erreur de consommation : {e:#}");
-                        tokio::time::sleep(Duration::from_secs(5)).await;
-                    }
+                    // Après un COMMIT ambigu, repartir exclusivement du dernier état durable.
+                    Err(e) => return Err(e),
                 }
             }
         }
@@ -223,9 +223,19 @@ async fn process_batch(
     consumer: &PullConsumer,
     js: &jetstream::Context,
     pipeline: &mut Pipeline,
+    ledger: &mut receipts::Ledger,
     opensearch: &OpenSearch,
     cfg: &Config,
 ) -> Result<(u64, u64)> {
+    use receipts::Admission;
+    if let Some(saved) = ledger.pending().await? {
+        if let Err(e) = deliver(&saved, js, opensearch).await {
+            warn!(error = %e, "livraison en attente, consommation suspendue");
+            tokio::time::sleep(RETRY_DELAY).await;
+            return Ok((0, 0));
+        }
+        ledger.delivered().await?;
+    }
     let mut batch = consumer
         .fetch()
         .max_messages(cfg.batch_size)
@@ -235,7 +245,13 @@ async fn process_batch(
         .context("demande d'un lot")?;
 
     // (event.created des alertes : heure de détection de CHAQUE événement, plus loin)
-    // point de reprise : si les alertes du lot ne peuvent pas être livrées
+    let Some(first) = batch.next().await else {
+        return Ok((0, 0));
+    };
+    let mut batch = futures::stream::iter([first]).chain(batch);
+    let mut tx = ledger.begin().await?;
+    let mut replays = 0u64;
+    let mut collisions = 0u64;
     let checkpoint = pipeline.checkpoint();
     let mut processed = Vec::new();
     let mut alerts = Vec::new();
@@ -284,24 +300,45 @@ async fn process_batch(
             }
         }
 
-        // Threat intel, détection, corrélation (voir pipeline.rs)
+        let identity = siem_core::EventIdentity::derive(
+            siem_core::DEFAULT_TENANT_ID,
+            message.subject.as_str(),
+            &raw,
+        );
+        let admission = tx.admit(&identity).await?;
+        if admission != Admission::New {
+            match admission {
+                Admission::Replay => replays += 1,
+                Admission::Collision => collisions += 1,
+                _ => (),
+            }
+            processed.push(message);
+            continue;
+        }
         // heure de détection réelle : sert à mesurer la latence (event.created - @timestamp)
-        alerts.extend(pipeline.analyze(&mut raw, seq, Utc::now()));
+        alerts.extend(pipeline.analyze(&mut raw, &identity.key, seq, Utc::now()));
         processed.push(message);
     }
-    pipeline.housekeeping();
     if processed.is_empty() {
         return Ok((0, 0));
     }
     // ATT&CK, threat intel externe, score de risque
+    pipeline.housekeeping();
     pipeline.enrich(&mut alerts).await;
+    if let Err(e) = tx.commit(&pipeline.snapshot(), &alerts).await {
+        pipeline.rollback(checkpoint);
+        return Err(e);
+    }
+    counter!("siem_correlation_replayed_skipped_total").increment(replays);
+    if collisions > 0 {
+        counter!("siem_identity_collisions_total").increment(collisions);
+        warn!(collisions, "identités conflictuelles écartées");
+    }
 
     match deliver(&alerts, js, opensearch).await {
         Ok(()) => {
-            for a in &alerts {
-                counter!(ALERTS, "rule_id" => a.rule.id.clone(), "rule" => a.rule.name.clone(), "level" => a.siem.level.as_str(), "ruleset" => a.rule.ruleset.clone())
-                    .increment(1);
-                info!(alert_id = %a.event.id, rule = %a.rule.name, level = %a.siem.level, risk = a.event.risk_score, "{}", a.message);
+            if !alerts.is_empty() {
+                ledger.delivered().await?;
             }
             for m in &processed {
                 m.ack()
@@ -314,7 +351,6 @@ async fn process_batch(
                 "écriture des alertes impossible : {e:#} ; {} événement(s) renvoyé(s) en file",
                 processed.len()
             );
-            pipeline.rollback(checkpoint);
             for m in &processed {
                 let _ = m.ack_with(AckKind::Nak(Some(RETRY_DELAY))).await;
             }
@@ -325,7 +361,7 @@ async fn process_batch(
 }
 
 /// Copie un événement invalide dans le stream DLQ (sujet `dlq.events`), avec la
-/// raison et la position d'origine. `Nats-Msg-Id` dérivé de la position : une
+/// raison et la position d'origine. `Nats-Msg-Id` dérivé du sujet et du contenu : une
 /// redistribution du même message n'ajoute pas de doublon dans la DLQ.
 async fn to_dlq(
     js: &jetstream::Context,
@@ -334,7 +370,10 @@ async fn to_dlq(
     reason: validate::Invalid,
 ) -> Result<()> {
     let mut headers = async_nats::HeaderMap::new();
-    headers.insert("Nats-Msg-Id", format!("dlq-events-{seq}").as_str());
+    headers.insert(
+        "Nats-Msg-Id",
+        siem_core::identity::dead_letter_id(message.subject.as_str(), &message.payload).as_str(),
+    );
     headers.insert("Siem-Dlq-Reason", reason.as_str());
     headers.insert("Siem-Dlq-Stream-Seq", seq.to_string().as_str());
     headers.insert("Siem-Dlq-Subject", message.subject.as_str());
@@ -351,24 +390,28 @@ async fn deliver(alerts: &[Alert], js: &jetstream::Context, opensearch: &OpenSea
     if alerts.is_empty() {
         return Ok(());
     }
-    opensearch.index_alerts(alerts).await.inspect_err(|_| {
+    use opensearch::Disposition;
+    let results = opensearch.index_alerts(alerts).await.inspect_err(|_| {
         counter!(OUTPUT_ERRORS, "output" => "opensearch").increment(1);
     })?;
 
+    let limit = js.client().max_payload();
     let mut acks = Vec::with_capacity(alerts.len());
-    for a in alerts {
-        // Nats-Msg-Id : JetStream ignore un second message portant le même id
-        // (fenêtre de déduplication) -> pas de doublon côté NATS non plus.
-        let mut headers = async_nats::HeaderMap::new();
-        headers.insert("Nats-Msg-Id", a.event.id.as_str());
+    for (a, result) in alerts.iter().zip(&results) {
+        let publication = delivery::prepare(a, result, limit).inspect_err(|_| {
+            counter!(OUTPUT_ERRORS, "output" => "nats").increment(1);
+        })?;
         let ack = js
             .publish_with_headers(
-                format!("alerts.{}", a.siem.level),
-                headers,
-                serde_json::to_vec(a)?.into(),
+                publication.subject,
+                publication.headers,
+                publication.payload.into(),
             )
             .await
-            .map_err(|e| anyhow::anyhow!("publication NATS : {e}"))?;
+            .map_err(|e| {
+                counter!(OUTPUT_ERRORS, "output" => "nats").increment(1);
+                anyhow::anyhow!("publication NATS : {e}")
+            })?;
         acks.push(ack);
     }
     for ack in acks {
@@ -376,6 +419,18 @@ async fn deliver(alerts: &[Alert], js: &jetstream::Context, opensearch: &OpenSea
             counter!(OUTPUT_ERRORS, "output" => "nats").increment(1);
             anyhow::anyhow!("accusé de réception NATS : {e}")
         })?;
+    }
+    for (a, result) in alerts.iter().zip(results) {
+        match result {
+            Disposition::Indexed => {
+                counter!(ALERTS, "rule_id" => a.rule.id.clone(), "rule" => a.rule.name.clone(), "level" => a.siem.level.as_str(), "ruleset" => a.rule.ruleset.clone()).increment(1);
+                info!(alert_id = %a.event.id, rule = %a.rule.name, level = %a.siem.level, risk = a.event.risk_score, "alerte publiée");
+            }
+            Disposition::Rejected(status) => {
+                counter!("siem_alerts_rejected_total").increment(1);
+                error!(alert_id = %a.event.id, status, "document refusé envoyé à dlq.alerts");
+            }
+        }
     }
     Ok(())
 }

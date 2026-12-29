@@ -184,7 +184,7 @@ pub struct SiemInfo {
     pub risk_factors: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation: Option<CorrelationInfo>,
-    /// Identifiant de l'événement source (séquence du stream JetStream).
+    /// Clé stable de l’événement source (ancienne version : séquence JetStream).
     pub source_event_id: String,
     /// Événement source complet (stocké, non indexé : voir l'index template).
     pub source_event: serde_json::Value,
@@ -269,7 +269,14 @@ impl Alert {
     ) -> Self {
         let id = Uuid::new_v5(
             &ALERT_NAMESPACE,
-            format!("{}:{}", m.rule_id, source_event_id).as_bytes(),
+            &serde_json::to_vec(&(
+                "v1",
+                "sigma",
+                crate::DEFAULT_TENANT_ID,
+                &m.rule_id,
+                source_event_id,
+            ))
+            .expect("scalar tuple"),
         );
         let mut alert = Alert::base(&m.title, event, raw, source_event_id, now, id, m.level);
         alert.rule = RuleInfo {
@@ -303,7 +310,16 @@ impl Alert {
             .join(",");
         let id = Uuid::new_v5(
             &ALERT_NAMESPACE,
-            format!("{}:{}:{}", c.rule_id, group, source_event_id).as_bytes(),
+            &serde_json::to_vec(&(
+                "v1",
+                "correlation",
+                crate::DEFAULT_TENANT_ID,
+                &c.kind,
+                &c.rule_id,
+                &c.group,
+                source_event_id,
+            ))
+            .expect("strings and ordered string map"),
         );
         let mut alert = Alert::base(&c.title, event, raw, source_event_id, now, id, c.level);
         alert.message = format!("{} ({group}, {} en {})", c.title, c.value, c.timespan);
@@ -508,6 +524,15 @@ mod tests {
         assert_eq!(a.message, "Bruteforce (source.ip=203.0.113.77, 6 en 5m)");
         assert_eq!(a.siem.correlation.as_ref().unwrap().value, 6);
         let b = Alert::from_correlation(&c, &ev, &raw, "99", now);
+        let mut distinct = c.clone();
+        distinct.group = BTreeMap::from([("a".into(), "x,b=y".into())]);
+        let id = |m: &CorrelationMatch| Alert::from_correlation(m, &ev, &raw, "99", now).event.id;
+        let one = id(&distinct);
+        distinct.group = BTreeMap::from([("a".into(), "x".into()), ("b".into(), "y".into())]);
+        assert_ne!(one, id(&distinct), "ambiguous display strings are not keys");
+        let two = id(&distinct);
+        distinct.kind = "risk".into();
+        assert_ne!(two, id(&distinct));
         assert_eq!(a.event.id, b.event.id);
     }
 }

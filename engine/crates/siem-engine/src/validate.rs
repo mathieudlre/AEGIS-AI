@@ -26,6 +26,7 @@ pub enum Invalid {
     Timestamp,
     /// `event.module` absent, vide, trop long ou hors de [a-z0-9_]
     Module,
+    Identity,
 }
 
 impl Invalid {
@@ -35,6 +36,7 @@ impl Invalid {
             Invalid::NotObject => "not_object",
             Invalid::Depth => "depth",
             Invalid::Timestamp => "timestamp",
+            Invalid::Identity => "identity",
             Invalid::Module => "module",
         }
     }
@@ -71,6 +73,9 @@ pub fn validate(payload: &[u8]) -> Result<Value, Invalid> {
     });
     if !module_ok {
         return Err(Invalid::Module);
+    }
+    if !siem_core::identity::valid_envelope(&v) {
+        return Err(Invalid::Identity);
     }
     Ok(v)
 }
@@ -141,6 +146,16 @@ mod tests {
     }
 
     #[test]
+    fn inconsistent_or_missing_full_digest_is_rejected() {
+        let mut v = ok();
+        v["tags"] = json!(["original_truncated"]);
+        assert_eq!(check(&v), Err(Invalid::Identity));
+        v["siem"] = json!({"original_sha256":"a".repeat(64)});
+        v["event"]["hash"] = json!("b".repeat(64));
+        assert_eq!(check(&v), Err(Invalid::Identity));
+    }
+
+    #[test]
     fn reasons_are_a_closed_set() {
         let all = [
             Invalid::Json,
@@ -148,6 +163,7 @@ mod tests {
             Invalid::Depth,
             Invalid::Timestamp,
             Invalid::Module,
+            Invalid::Identity,
         ];
         assert!(all.iter().all(|r| {
             r.as_str()

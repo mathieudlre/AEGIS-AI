@@ -55,3 +55,6 @@ transforms:
       if rt >= 0.0 { .event.duration = to_int(rt * 1000000000.0) }
       # Brut tel que reçu (lot 5) : borné et haché dans event_finalize
       .event.original = original
+      .siem.syslog_timestamp_present = is_timestamp(raw.timestamp)
+      identity_time = timestamp(raw.timestamp) ?? ."@timestamp"
+      .identity_digest = sha2(encode_json(["syslog", raw.hostname, identity_time, raw.appname, raw.procid, raw.msgid, raw.facility, raw.severity, original]), variant: "SHA-256")

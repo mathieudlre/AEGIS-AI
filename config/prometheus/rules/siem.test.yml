@@ -197,3 +197,33 @@ tests:
             exp_annotations:
               summary: "Statut des alertes non recopié dans OpenSearch"
               description: "Le triage fonctionne (PostgreSQL fait foi), mais les dashboards ne montrent plus le statut à jour : droits du compte siem-api ou OpenSearch indisponible."
+
+  - interval: 1m
+    input_series:
+      - series: 'siem_identity_collisions_total'
+        values: '0x10 1x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: SiemCollisionIdentite
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SiemCollisionIdentite
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Identité source réutilisée avec un contenu différent"
+
+  - interval: 1m
+    input_series:
+      - series: 'siem_alerts_rejected_total'
+        values: '0x10 1x10'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: SiemAlerteRejetee
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: SiemAlerteRejetee
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: "Alerte refusée par OpenSearch et envoyée dans dlq.alerts"

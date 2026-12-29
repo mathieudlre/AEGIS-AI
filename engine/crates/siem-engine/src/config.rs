@@ -126,7 +126,7 @@ where
 }
 
 /// Secret lu dans `NAME_FILE` (fichier) ou, à défaut, dans `NAME`.
-fn secret(name: &str) -> Result<String> {
+pub(crate) fn secret(name: &str) -> Result<String> {
     if let Ok(path) = std::env::var(format!("{name}_FILE")) {
         let v =
             std::fs::read_to_string(&path).with_context(|| format!("lecture du secret {path}"))?;

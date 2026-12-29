@@ -69,8 +69,10 @@ tools() {
 # l'envoie en NDJSON à l'entrée de rejeu de Vector (comme siemctl replay)
 replay() {
   local source="$1" file="$2" ds; ds="$(basename "$file" .json)"
-  tools "jq -c --arg ts \"\$(date -u +%Y-%m-%dT%H:%M:%S.000Z)\" --arg ds '$ds' '
-      (if type == \"object\" and has(\"Records\") then .Records[]
+  tools "jq -c --arg ts \"\$(date -u +%Y-%m-%dT%H:%M:%S.000Z)\" --arg ds '$ds' --arg source '$source' --arg seed \"\$(cat /proc/sys/kernel/random/uuid)\" '
+      (if type == \"object\" and has(\"Records\") then
+         .Records | to_entries[] | .key as \$i | .value
+         | if \$source == \"cloudtrail\" then .eventID = (\$seed[:24] + (\"000000000000\" + (\$i|tostring))[-12:]) else . end
        elif type == \"array\" then .[] else . end)
       | . + {\"@timestamp\": \$ts, \"siem_replay\": {\"dataset\": \$ds}}' \
     | curl -sf --cacert /certs/ca.crt -u \"replay:\$REPLAY_PASSWORD\" -H 'Content-Type: application/x-ndjson' \

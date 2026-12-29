@@ -154,10 +154,22 @@ verified_tls() {
 }
 
 sql() { compose exec -T postgres psql -U "$1" -d "$2" -v ON_ERROR_STOP=1 -At -c "$3"; }
-# denied SQL: the account of the API must not be able to run it
-denied() { refused 'permission denied\|ajout seul' sql siem_api siem "$1"; }
+# denied SQL [ROLE]: only an explicit permissions failure counts.
+denied() { refused 'permission denied\|ajout seul' sql "${2:-siem_api}" siem "$1"; }
+engine_permissions() {
+  denied 'SELECT snapshot FROM engine_checkpoint' &&
+    denied 'SELECT actor FROM audit_log LIMIT 0' siem_engine &&
+    denied 'SELECT alert_id FROM alert_state LIMIT 0' siem_engine &&
+    denied 'CREATE TABLE engine_intruder (x int)' siem_engine &&
+    denied 'UPDATE engine_receipt SET fingerprint=fingerprint WHERE false' siem_engine &&
+    denied 'DELETE FROM engine_receipt WHERE false' siem_engine &&
+    denied 'DELETE FROM engine_collision WHERE false' siem_engine &&
+    denied 'DELETE FROM engine_checkpoint WHERE false' siem_engine
+}
 append_only() {
-  denied "UPDATE audit_log SET actor = 'x'" && denied 'DELETE FROM audit_log' && denied 'DELETE FROM alert_state' &&
+  [ "$(sql siem_engine siem 'SELECT count(*) FROM engine_receipt')" -ge 23 ] &&
+    engine_permissions &&
+    denied "UPDATE audit_log SET actor = 'x'" && denied 'DELETE FROM audit_log' && denied 'DELETE FROM alert_state' &&
     denied 'CREATE TABLE intruder (x int)' && denied "UPDATE evidence SET sha256 = repeat('0', 64)" &&
     denied 'DELETE FROM incident_event' && denied 'DELETE FROM evidence'
 }
@@ -217,6 +229,41 @@ start_ai() { compose up -d --no-deps --wait --wait-timeout 240 siem-ai; }
 anomaly() {
   compose exec -T siem-ai python -m siem_ai publish-test | tail -1 > "$W/data/anomaly.txt" && tests test_ai
 }
+# Run last, on the disposable project only. Recreate EVENTS with PostgreSQL intact.
+recovery_test() {
+  compose run --rm -T --no-deps -e "RECOVERY_RUN=$RID" insider "test_recovery.Recovery.test_$1"
+}
+recovery() {
+  local i frozen before
+  [[ "$RID" =~ ^aegis-it-[0-9]{12}-[a-f0-9]{6}$ ]] && passed isolation || return 1
+  echo "$RID" > "$W/data/recovery-run"
+  recovery_test baseline | tee "$W/baseline.log" || return 1
+  sed -nE 's/^.*baseline-alerts ([0-9]+)$/\1/p' "$W/baseline.log" > "$W/data/alert-count"
+  [[ "$(cat "$W/data/alert-count")" =~ ^[0-9]+$ ]] || return 1
+  before=$(sql postgres siem 'SELECT count(*) FROM engine_receipt') || return 1
+  compose stop opensearch && recovery_test during_search_outage || return 1
+  for ((i=0; i<60; i++)); do
+    frozen=$(sql postgres siem "SELECT convert_from(pending,'UTF8')::jsonb #>> '{0,event,id}' FROM engine_checkpoint") || return 1
+    [ -n "$frozen" ] && break
+    sleep 1
+  done
+  [ -n "$frozen" ] || return 1
+  echo "$frozen" > "$W/data/frozen-id"
+  compose stop siem-engine && recovery_test replace_stream &&
+    compose up -d --no-deps --wait --wait-timeout 240 opensearch &&
+    compose up -d --no-deps --wait --wait-timeout 90 siem-engine &&
+    recovery_test after_reset || return 1
+  [ "$(sql postgres siem 'SELECT count(*) FROM engine_receipt')" = "$((before+2))" ] || return 1
+  compose stop postgres && recovery_test during_database_outage &&
+    compose stop siem-engine &&
+    compose up -d --no-deps --wait --wait-timeout 120 postgres &&
+    compose up -d --no-deps --wait --wait-timeout 120 siem-engine &&
+    recovery_test after_database_restart &&
+    [ "$(sql postgres siem 'SELECT count(*) FROM engine_receipt')" = "$((before+3))" ] &&
+    recovery_test large_alerts &&
+    [ "$(sql postgres siem 'SELECT pending IS NULL FROM engine_checkpoint')" = t ]
+}
+
 clean_stop() {
   compose --profile '*' stop -t 30
   docker ps -aq --filter "label=$LABEL" |
@@ -278,6 +325,7 @@ if [ "${2:-}" = ai ]; then
   step ai-privileges compose exec -T siem-ai python - < tests/integration/ai_probe.py
   step ai-anomaly anomaly
 fi
+step recovery recovery
 step tampered tampered
 docker ps -q --filter "label=$LABEL" | xargs docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' > "$W/logs/memory.log"
 step clean-stop clean_stop
