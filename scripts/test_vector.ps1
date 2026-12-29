@@ -4,7 +4,9 @@
 # Code de sortie non nul si un test échoue.
 # Usage : ./scripts/test_vector.ps1
 Set-Location (Join-Path $PSScriptRoot '..')
-$image = 'timberio/vector:0.63.0-debian@sha256:66a72f7c2ba5e0a8a188cf8d5ea50eb7f9802b24150190fed33e577eb60bba54'
+# Single source of the version: the image deployed by docker-compose.yml
+$image = (Select-String -Path docker-compose.yml -Pattern '^\s*image:\s*(timberio/vector:\S+@sha256:[0-9a-f]{64})\s*$').Matches | ForEach-Object { $_.Groups[1].Value }
+if (@($image).Count -ne 1) { throw 'Expected exactly one pinned Vector image in docker-compose.yml' }
 $secrets = Join-Path ([IO.Path]::GetTempPath()) ('vector-test-secrets-' + [guid]::NewGuid())
 New-Item -ItemType Directory $secrets | Out-Null
 try {
