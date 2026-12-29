@@ -1,0 +1,310 @@
+# Derived from the archived SIEM workflow (docs/legacy/siem/repository-config/).
+# Actions are pinned by commit SHA and images by digest. All test data is synthetic,
+# except the OTRF extracts listed in PROVENANCE.md: suites that read them print
+# filtered output only (scripts/ci/run_filtered.sh).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup installs the toolchain pinned in rust-toolchain.toml
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: engine
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Includes the rule "each Sigma rule has a matching and a non-matching case"
+      - run: sh ../scripts/ci/run_filtered.sh cargo -- cargo test --locked --workspace
+      - name: List tests skipped without a database
+        run: |
+          {
+            echo "### Reported as passed here, but skipped: no database in this job"
+            echo "They run in the PostgreSQL job, which proves that each one used the server."
+            sed 's/^/- /' ../scripts/ci/postgres_tests.txt
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  api-db:
+    name: siem-api on PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: engine
+    services:
+      postgres:
+        # Same digest as docker-compose.yml, checked by the compose job
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: ci-test-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      SIEM_TEST_DATABASE_URL: postgres://postgres:ci-test-only@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: engine
+      - run: cargo fetch --locked
+      - run: cargo test --locked -p siem-api
+      - name: Prove that each database test used PostgreSQL
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash ../scripts/ci/check_postgres_tests.sh "$PG_CONTAINER" . ../scripts/ci/postgres_tests.txt -- cargo
+
+  dependencies:
+    name: Dependencies (advisories, licenses, sources, SBOM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DENY_VERSION: 0.22.2
+      DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Security exceptions are approved and unexpired
+        run: bash scripts/ci/check_exceptions.sh .github/security-exceptions.tsv engine/deny.toml
+      - name: Install cargo-deny (checksum verified before extraction)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o deny.tgz "https://github.com/EmbarkStudios/cargo-deny/releases/download/$DENY_VERSION/cargo-deny-$DENY_VERSION-x86_64-unknown-linux-musl.tar.gz"
+          echo "$DENY_SHA256  deny.tgz" | sha256sum -c -
+          mkdir deny && tar -xzf deny.tgz -C deny --strip-components=1
+      - name: cargo deny
+        working-directory: engine
+        run: |
+          rustup toolchain install --no-self-update
+          "$RUNNER_TEMP/deny/cargo-deny" --all-features check
+      # Rust binaries do not embed their crate list: the inventory comes from the locks
+      - name: SBOM of declared dependencies (CycloneDX)
+        run: |
+          mkdir -p sbom
+          for src in engine ai; do
+            docker run --rm -v "$PWD/$src:/src:ro" -v "$PWD/sbom:/out" "$TRIVY_IMAGE" \
+              fs --format cyclonedx --output "/out/$src-dependencies.cdx.json" /src
+            grep -q '"purl"' "sbom/$src-dependencies.cdx.json"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-dependencies
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 30
+
+  ai:
+    name: Python (pytest, locks, pip-audit)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tests (image stage "test")
+        run: docker build --progress plain --target test ai/
+      - name: Read the pinned Python image
+        run: echo "PYTHON_IMAGE=$(sed -nE 's/^FROM (python:[^ ]+@sha256:[0-9a-f]{64}) AS base$/\1/p' ai/Dockerfile)" >> "$GITHUB_ENV"
+      - name: Locked wheels exist for AMD64 and ARM64
+        run: |
+          for arch in x86_64 aarch64; do
+            for lock in requirements.txt requirements-dev.txt; do
+              docker run --rm -v "$PWD/ai:/ai:ro" -v "$PWD/scripts/ci:/tools:ro" -w /ai "$PYTHON_IMAGE" \
+                sh /tools/check_python_lock.sh "$arch" "$lock"
+            done
+          done
+      - name: pip-audit
+        run: |
+          docker run --rm -v "$PWD/ai:/ai:ro" "$PYTHON_IMAGE" sh -c '
+            pip install -q --root-user-action=ignore --require-hashes --only-binary=:all: -r /ai/requirements-audit.txt &&
+            exec pip-audit --progress-spinner off --require-hashes --disable-pip -r /ai/requirements.txt -r /ai/requirements-dev.txt'
+
+  vector:
+    name: Vector (output filter, tests, validation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The version comes from docker-compose.yml, so CI tests what is deployed
+      - name: Read the deployed Vector image
+        run: |
+          image=$(docker compose --env-file .env.example config --images | grep '^timberio/vector:')
+          [ "$(wc -l <<< "$image")" -eq 1 ]
+          echo "VECTOR_IMAGE=$image" >> "$GITHUB_ENV"
+          docker pull -q "$image"
+          docker pull -q "$GITLEAKS_IMAGE"
+      # Must pass before any suite that reads OTRF extracts
+      - name: Self-test of the control scripts (synthetic data)
+        run: bash scripts/ci/tests/selftest.sh "$RUNNER_TEMP"
+      - name: vector test
+        run: |
+          docker run --rm --network none --tmpfs /raw --tmpfs /run/secrets \
+            -v "$PWD/collectors/vector:/etc/vector:ro" -v "$PWD/scripts/ci:/tools:ro" \
+            --entrypoint sh "$VECTOR_IMAGE" /tools/vector_step.sh test
+      # "vector test" compiles only the transforms used by a test
+      - name: vector validate
+        run: |
+          docker run --rm --network none --tmpfs /raw --tmpfs /run/secrets \
+            -v "$PWD/collectors/vector:/etc/vector:ro" -v "$PWD/scripts/ci:/tools:ro" \
+            --entrypoint sh "$VECTOR_IMAGE" /tools/vector_step.sh validate
+
+  prometheus:
+    name: Prometheus alerts (promtool)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the deployed Prometheus image
+        run: |
+          image=$(docker compose --env-file .env.example --profile observability config --images | grep '^prom/prometheus:')
+          [ "$(wc -l <<< "$image")" -eq 1 ]
+          echo "PROMETHEUS_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: promtool check (configuration and rules)
+        run: |
+          docker run --rm --network none -v "$PWD/config/prometheus:/etc/prometheus:ro" --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            check config /etc/prometheus/prometheus.yml
+      # Each alert has a case where it fires and one where it stays silent
+      - name: promtool test rules
+        run: |
+          docker run --rm --network none -v "$PWD/config/prometheus:/p:ro" -w /p/rules --entrypoint promtool "$PROMETHEUS_IMAGE" \
+            test rules siem.test.yml
+
+  compose:
+    name: Docker Compose (validation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Profiles and overrides
+        run: |
+          docker compose --env-file .env.example config --quiet
+          docker compose --env-file .env.example --profile ai --profile observability config --quiet
+          AI_REMOTE_URL=https://api.example.test/v1 AI_REMOTE_MODEL=m AI_REMOTE_KEY=k \
+            docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.ai-remote.yml --profile ai config --quiet
+      - name: CI and Compose use the same PostgreSQL image
+        run: |
+          image=$(docker compose --env-file .env.example config --images | grep '^postgres:' | sort -u)
+          [ "$(wc -l <<< "$image")" -eq 1 ]
+          grep -qF "        image: $image" .github/workflows/ci.yml
+          echo "POSTGRES_IMAGE=$image" >> "$GITHUB_ENV"
+      # A failed pg_dump must produce neither a file nor a success message.
+      # Short interval: the orphan sleep keeps the output open until it ends.
+      - name: pg-backup.sh fails cleanly without a server
+        run: |
+          docker run --rm --network none --user 70:70 --tmpfs /backups:uid=70,gid=70 \
+            -e PG_HOST=127.0.0.1 -e PG_PASSWORD_FILE=/dev/null -e PG_BACKUP_INTERVAL_SECS=2 \
+            -v "$PWD/config/postgres/pg-backup.sh:/pg-backup.sh:ro" --entrypoint /bin/sh "$POSTGRES_IMAGE" -uc '
+              if /bin/sh /pg-backup.sh once; then echo "once: exit code 0 despite the failure"; exit 1; fi
+              out=$(timeout 5 /bin/sh /pg-backup.sh 2>&1 || true)
+              echo "$out" | grep -q "ÉCHEC de la sauvegarde" || { echo "loop: $out"; exit 1; }
+              if echo "$out" | grep -q "sauvegarde /backups"; then echo "success announced: $out"; exit 1; fi
+              [ -z "$(ls -A /backups)" ] || { ls -la /backups; exit 1; }
+              echo "OK: failure reported, no file"'
+
+  secrets:
+    name: Secrets in history and tree (gitleaks)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history, all branches
+          persist-credentials: false
+      - run: docker pull -q "$GITLEAKS_IMAGE"
+      - run: bash scripts/ci/scan_secrets.sh . "$GITLEAKS_IMAGE"
+
+  # One job for the four Rust images: dependencies are compiled once and shared
+  # through the BuildKit cache mounts of engine/Dockerfile.
+  images-rust:
+    name: Rust images (build, Trivy, SBOM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and scan
+        env:
+          TRIVY_CACHE: ${{ runner.temp }}/trivy
+        run: |
+          status=0
+          for name in siem-engine siem-notify siem-soar siem-api; do
+            rc=0
+            bash scripts/ci/build_image.sh "$name" engine sbom "$TRIVY_IMAGE" "$name" || rc=$?
+            echo "- $name: exit code $rc" >> "$GITHUB_STEP_SUMMARY"
+            [ "$rc" -eq 0 ] || { echo "::error::$name failed with exit code $rc"; status=1; }
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: sbom-rust-images
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 30
+
+  images:
+    name: Image ${{ matrix.name }} (build, Trivy, SBOM)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: init, context: config/init }
+          - { name: siem-ai, context: ai }
+    env:
+      NAME: ${{ matrix.name }}
+      CONTEXT: ${{ matrix.context }}
+      TRIVY_CACHE: /tmp/trivy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/ci/build_image.sh "$NAME" "$CONTEXT" sbom "$TRIVY_IMAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: sbom-${{ matrix.name }}
+          path: sbom/
+          if-no-files-found: error
+          retention-days: 30
