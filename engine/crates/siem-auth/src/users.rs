@@ -1,10 +1,11 @@
 //! Comptes nominatifs, rôles, sessions et limitation des essais (lot 4, ADR-0006).
 //!
-//! - Fichier d'utilisateurs YAML **hors git** (secret Docker `siem_users`) :
-//!   mots de passe hachés en **Argon2id**, jetons d'API (pour `siemctl`)
-//!   enregistrés par leur empreinte SHA-256 : un jeton est un secret aléatoire de
-//!   256 bits, un hachage rapide suffit (contrairement à un mot de passe).
-//! - Quatre rôles hiérarchiques : `viewer` < `analyst` < `responder` < `admin`.
+//! - Mots de passe hachés en **Argon2id**, jetons d'API enregistrés par leur
+//!   empreinte SHA-256 : un jeton est un secret aléatoire de 256 bits, un hachage
+//!   rapide suffit (contrairement à un mot de passe).
+//! - Comptes dans PostgreSQL depuis AEGIS-006, droits définis par `access`. Le
+//!   fichier YAML historique (secret `siem_users`, quatre rôles) ne sert plus
+//!   qu'à l'import unique.
 //! - Sessions navigateur : jeton aléatoire, conservé côté serveur par son empreinte.
 //! - Limitation des essais : verrouillage temporaire après des échecs répétés.
 //!
@@ -13,20 +14,21 @@
 //!   - name: alice
 //!     role: responder
 //!     password_hash: "$argon2id$v=19$m=19456,t=2,p=1$..."
-//!     api_token_sha256: "9f86d0..."   # facultatif (siemctl user add le génère)
+//!     api_token_sha256: "9f86d0..."   # facultatif
 //! ```
 
+use crate::access::{ALL_PERMISSIONS, MemberRole, Permission};
 use anyhow::{Context, Result, bail};
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     /// Lire alertes, incidents, actions
@@ -40,28 +42,20 @@ pub enum Role {
 }
 
 impl Role {
-    pub fn as_str(self) -> &'static str {
+    /// AEGIS-006 Q1 : viewer -> viewer ; analyst -> analyst ; responder -> analyst +
+    /// reviewer ; admin -> analyst + tenant_admin + auditor (un ancien admin perd
+    /// l'approbation sauf si reviewer lui est accordé).
+    pub fn member_roles(self) -> Vec<MemberRole> {
         match self {
-            Role::Viewer => "viewer",
-            Role::Analyst => "analyst",
-            Role::Responder => "responder",
-            Role::Admin => "admin",
+            Role::Viewer => vec![MemberRole::Viewer],
+            Role::Analyst => vec![MemberRole::Analyst],
+            Role::Responder => vec![MemberRole::Analyst, MemberRole::Reviewer],
+            Role::Admin => vec![
+                MemberRole::Analyst,
+                MemberRole::TenantAdmin,
+                MemberRole::Auditor,
+            ],
         }
-    }
-
-    pub fn parse(s: &str) -> Result<Self> {
-        Ok(match s {
-            "viewer" => Role::Viewer,
-            "analyst" => Role::Analyst,
-            "responder" => Role::Responder,
-            "admin" => Role::Admin,
-            _ => bail!("rôle inconnu : {s} (viewer, analyst, responder, admin)"),
-        })
-    }
-
-    /// Vrai si ce rôle a au moins les droits de `needed`
-    pub fn allows(self, needed: Role) -> bool {
-        self >= needed
     }
 }
 
@@ -70,23 +64,46 @@ impl Role {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
     pub name: String,
-    pub role: Role,
+    pub roles: Vec<MemberRole>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+impl User {
+    /// Deny by default: true only if one role grants the permission
+    pub fn can(&self, p: Permission) -> bool {
+        self.roles.iter().any(|r| r.grants(p))
+    }
+
+    /// Permissions held, in a fixed order
+    pub fn permission_names(&self) -> Vec<&'static str> {
+        ALL_PERMISSIONS
+            .iter()
+            .filter(|p| self.can(**p))
+            .map(|p| p.as_str())
+            .collect()
+    }
+
+    /// Role names, sorted, for logs and `whoami`
+    pub fn role_names(&self) -> Vec<&'static str> {
+        let mut v: Vec<_> = self.roles.iter().map(|r| r.as_str()).collect();
+        v.sort_unstable();
+        v
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UserEntry {
     pub name: String,
     pub role: Role,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub password_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub api_token_sha256: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub disabled: bool,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsersFile {
     #[serde(default)]
@@ -99,41 +116,6 @@ impl UsersFile {
             return Ok(UsersFile::default());
         }
         serde_saphyr::from_str(yaml).context("fichier d'utilisateurs invalide")
-    }
-
-    /// YAML du fichier. Les valeurs sont sûres à écrire telles quelles : noms
-    /// validés, rôles fixes, hachés PHC et empreintes hexadécimales (ni `"` ni `\`).
-    pub fn to_yaml(&self) -> Result<String> {
-        let mut out = String::from(
-            "# Comptes du SIEM (ADR-0006) : géré par « siemctl user », NE PAS versionner.\nusers:\n",
-        );
-        if self.users.is_empty() {
-            return Ok(out.replace("users:\n", "users: []\n"));
-        }
-        for u in &self.users {
-            let safe = |s: &str| !s.contains(['"', '\\', '\n']);
-            if !valid_name(&u.name)
-                || !u.password_hash.as_deref().is_none_or(safe)
-                || !u.api_token_sha256.as_deref().is_none_or(safe)
-            {
-                bail!("valeur invalide pour le compte {:?}", u.name);
-            }
-            out.push_str(&format!(
-                "  - name: {}\n    role: {}\n",
-                u.name,
-                u.role.as_str()
-            ));
-            if let Some(h) = &u.password_hash {
-                out.push_str(&format!("    password_hash: \"{h}\"\n"));
-            }
-            if let Some(t) = &u.api_token_sha256 {
-                out.push_str(&format!("    api_token_sha256: \"{t}\"\n"));
-            }
-            if u.disabled {
-                out.push_str("    disabled: true\n");
-            }
-        }
-        Ok(out)
     }
 }
 
@@ -187,104 +169,50 @@ pub fn new_api_token() -> Result<(String, String)> {
 /// réponse ne révèle pas quels comptes existent.
 const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$c2llbS1sYWItZHVtbXk$6tqkI5U2kq6b3m3vRYIBNjcT0ApB6XbS7Bv6vjv3OMs";
 
-pub struct Directory {
-    users: HashMap<String, UserEntry>,
-    /// empreinte du jeton -> nom
-    tokens: HashMap<String, String>,
+/// Vérifie un mot de passe contre un haché Argon2id. Sans haché (compte inconnu,
+/// désactivé ou sans mot de passe) un haché factice est vérifié : même coût, donc
+/// le temps de réponse ne révèle pas quels comptes existent.
+pub fn verify_password(hash: Option<&str>, password: &str) -> bool {
+    let ok = PasswordHash::new(hash.unwrap_or(DUMMY_HASH)).is_ok_and(|h| {
+        Argon2::default()
+            .verify_password(password.as_bytes(), &h)
+            .is_ok()
+    });
+    ok && hash.is_some()
 }
 
-impl Directory {
-    pub fn parse(yaml: &str) -> Result<Self> {
-        let file = UsersFile::parse(yaml)?;
-        let mut users = HashMap::new();
-        let mut tokens = HashMap::new();
-        for u in file.users {
+impl UsersFile {
+    /// Contrôles de l'import (AEGIS-006) : noms valides et uniques, hachés
+    /// Argon2id seulement, empreintes de jeton de 64 caractères hexadécimaux
+    /// et uniques. Les messages ne contiennent aucun haché ni empreinte.
+    pub fn validate(&self) -> Result<()> {
+        let mut names = std::collections::HashSet::new();
+        let mut tokens = std::collections::HashSet::new();
+        for (i, u) in self.users.iter().enumerate() {
+            let n = i + 1;
             if !valid_name(&u.name) {
-                bail!("nom de compte invalide : {:?}", u.name);
+                bail!("entrée {n} : nom de compte invalide");
+            }
+            if !names.insert(u.name.as_str()) {
+                bail!("entrée {n} : compte en double");
             }
             if let Some(h) = &u.password_hash {
                 let parsed = PasswordHash::new(h)
-                    .map_err(|e| anyhow::anyhow!("{} : haché illisible ({e})", u.name))?;
+                    .map_err(|_| anyhow::anyhow!("entrée {n} : haché illisible"))?;
                 if parsed.algorithm.as_str() != "argon2id" {
-                    bail!("{} : seul Argon2id est accepté", u.name);
+                    bail!("entrée {n} : seul Argon2id est accepté");
                 }
             }
             if let Some(t) = &u.api_token_sha256 {
                 if t.len() != 64 || !t.chars().all(|c| c.is_ascii_hexdigit()) {
-                    bail!(
-                        "{} : api_token_sha256 doit faire 64 caractères hexadécimaux",
-                        u.name
-                    );
+                    bail!("entrée {n} : empreinte de jeton invalide (64 caractères hexadécimaux)");
                 }
-                if tokens
-                    .insert(t.to_ascii_lowercase(), u.name.clone())
-                    .is_some()
-                {
-                    bail!("{} : jeton d'API déjà attribué", u.name);
+                if !tokens.insert(t.to_ascii_lowercase()) {
+                    bail!("entrée {n} : jeton d'API déjà attribué");
                 }
             }
-            let name = u.name.clone();
-            if users.insert(name.clone(), u).is_some() {
-                bail!("compte en double : {name}");
-            }
         }
-        Ok(Directory { users, tokens })
-    }
-
-    pub fn load(path: &std::path::Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("lecture de {}", path.display()))?;
-        Self::parse(&text)
-    }
-
-    pub fn len(&self) -> usize {
-        self.users.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.users.is_empty()
-    }
-
-    fn active(&self, name: &str) -> Option<&UserEntry> {
-        self.users.get(name).filter(|u| !u.disabled)
-    }
-
-    /// Vérifie un mot de passe. Temps constant vis-à-vis de l'existence du compte.
-    pub fn verify_password(&self, name: &str, password: &str) -> Option<User> {
-        let entry = self.active(name);
-        let hash = entry
-            .and_then(|u| u.password_hash.as_deref())
-            .unwrap_or(DUMMY_HASH);
-        let ok = PasswordHash::new(hash).is_ok_and(|h| {
-            Argon2::default()
-                .verify_password(password.as_bytes(), &h)
-                .is_ok()
-        });
-        match (ok, entry) {
-            (true, Some(u)) if u.password_hash.is_some() => Some(User {
-                name: u.name.clone(),
-                role: u.role,
-            }),
-            _ => None,
-        }
-    }
-
-    /// Compte actif `name`, avec son rôle ACTUEL (une session ouverte avant une
-    /// suppression ou un changement de rôle est réévaluée à chaque requête)
-    pub fn find(&self, name: &str) -> Option<User> {
-        self.active(name).map(|u| User {
-            name: u.name.clone(),
-            role: u.role,
-        })
-    }
-
-    /// Identifie l'utilisateur d'un jeton d'API
-    pub fn verify_token(&self, token: &str) -> Option<User> {
-        let name = self.tokens.get(&token_sha256(token))?;
-        self.active(name).map(|u| User {
-            name: u.name.clone(),
-            role: u.role,
-        })
+        Ok(())
     }
 }
 
@@ -408,105 +336,109 @@ impl Sessions {
 mod tests {
     use super::*;
 
-    fn directory() -> (Directory, String) {
-        let hash = hash_password("mot-de-passe-de-test").unwrap();
-        let (token, sha) = new_api_token().unwrap();
-        let yaml = format!(
-            "users:\n  - name: alice\n    role: responder\n    password_hash: \"{hash}\"\n    api_token_sha256: \"{sha}\"\n  - name: victor\n    role: viewer\n    password_hash: \"{hash}\"\n  - name: ancien\n    role: admin\n    password_hash: \"{hash}\"\n    disabled: true\n"
-        );
-        (Directory::parse(&yaml).unwrap(), token)
+    const PW: &str = "mot-de-passe-de-test";
+
+    #[test]
+    fn former_users_file_is_read_strictly() {
+        let (_, sha) = new_api_token().unwrap();
+        let hash = hash_password(PW).unwrap();
+        let file = UsersFile::parse(&format!(
+            "users:\n  - name: alice\n    role: responder\n    password_hash: \"{hash}\"\n    \
+             api_token_sha256: \"{sha}\"\n  - name: bob\n    role: viewer\n    disabled: true\n"
+        ))
+        .unwrap();
+        file.validate().unwrap();
+        assert_eq!(file.users.len(), 2);
+        assert_eq!(file.users[0].role, Role::Responder);
+        assert!(file.users[1].disabled && file.users[1].password_hash.is_none());
+        for empty in ["", "users: []\n"] {
+            assert!(UsersFile::parse(empty).unwrap().users.is_empty());
+        }
+        for bad in [
+            "users:\n  - name: eve\n    role: root\n",
+            "users:\n  - name: eve\n    role: viewer\n    platform_admin: true\n",
+        ] {
+            assert!(UsersFile::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
-    fn users_file_round_trip() {
-        let (token, sha) = new_api_token().unwrap();
-        let file = UsersFile {
-            users: vec![
-                UserEntry {
-                    name: "alice".into(),
-                    role: Role::Responder,
-                    password_hash: Some(hash_password("mot-de-passe-de-test").unwrap()),
-                    api_token_sha256: Some(sha),
-                    disabled: false,
-                },
-                UserEntry {
-                    name: "bob".into(),
-                    role: Role::Viewer,
-                    password_hash: None,
-                    api_token_sha256: None,
-                    disabled: true,
-                },
-            ],
-        };
-        let yaml = file.to_yaml().unwrap();
-        let d = Directory::parse(&yaml).unwrap();
-        assert_eq!(d.len(), 2);
-        assert_eq!(d.verify_token(&token).unwrap().name, "alice");
-        assert!(d.verify_password("alice", "mot-de-passe-de-test").is_some());
-        assert_eq!(UsersFile::parse(&yaml).unwrap().users.len(), 2);
-        assert!(
-            Directory::parse(&UsersFile::default().to_yaml().unwrap())
-                .unwrap()
-                .is_empty()
-        );
-    }
-
-    #[test]
-    fn roles_are_ordered() {
-        assert!(Role::Admin.allows(Role::Responder));
-        assert!(Role::Responder.allows(Role::Viewer));
-        assert!(!Role::Viewer.allows(Role::Responder));
-        assert!(!Role::Analyst.allows(Role::Responder));
-        assert_eq!(Role::parse("responder").unwrap(), Role::Responder);
-        assert!(Role::parse("root").is_err());
-    }
-
-    #[test]
-    fn passwords_and_tokens() {
-        let (d, token) = directory();
+    fn legacy_roles_map_as_decided() {
+        use MemberRole::*;
+        assert_eq!(Role::Viewer.member_roles(), vec![Viewer]);
+        assert_eq!(Role::Analyst.member_roles(), vec![Analyst]);
+        assert_eq!(Role::Responder.member_roles(), vec![Analyst, Reviewer]);
         assert_eq!(
-            d.verify_password("alice", "mot-de-passe-de-test"),
-            Some(User {
-                name: "alice".into(),
-                role: Role::Responder
-            })
+            Role::Admin.member_roles(),
+            vec![Analyst, TenantAdmin, Auditor]
         );
-        assert_eq!(d.verify_password("alice", "mauvais-mot-de-passe"), None);
-        assert_eq!(d.verify_password("inconnu", "mot-de-passe-de-test"), None);
-        // le haché factice (compte inconnu) est un haché Argon2id valide : même coût
+        let responder = User {
+            name: "r".into(),
+            roles: Role::Responder.member_roles(),
+        };
+        let admin = User {
+            name: "a".into(),
+            roles: Role::Admin.member_roles(),
+        };
+        assert!(responder.can(Permission::ActionDecide));
+        assert!(
+            !admin.can(Permission::ActionDecide),
+            "former admins lose approval"
+        );
+        assert!(admin.can(Permission::AuditVerify) && admin.can(Permission::Triage));
+        assert!(
+            !User {
+                name: "n".into(),
+                roles: vec![]
+            }
+            .can(Permission::Read)
+        );
+    }
+
+    #[test]
+    fn password_check_is_closed_without_a_hash() {
+        let h = hash_password(PW).unwrap();
+        assert!(verify_password(Some(&h), PW));
+        assert!(!verify_password(Some(&h), "mauvais-mot-de-passe"));
+        assert!(!verify_password(None, PW), "unknown account never verifies");
+        // le haché factice est un haché Argon2id valide : même coût
         assert!(PasswordHash::new(DUMMY_HASH).is_ok());
-        // compte désactivé
-        assert_eq!(d.verify_password("ancien", "mot-de-passe-de-test"), None);
-        assert_eq!(d.verify_token(&token).unwrap().name, "alice");
-        assert_eq!(d.verify_token("siem_faux"), None);
         assert!(hash_password("court").is_err());
     }
 
     #[test]
     fn hashes_are_argon2id_and_salted() {
-        let a = hash_password("mot-de-passe-de-test").unwrap();
-        let b = hash_password("mot-de-passe-de-test").unwrap();
+        let a = hash_password(PW).unwrap();
+        let b = hash_password(PW).unwrap();
         assert!(a.starts_with("$argon2id$"));
         assert_ne!(a, b, "sel aléatoire");
     }
 
     #[test]
     fn invalid_files_are_refused() {
-        assert!(Directory::parse("").unwrap().is_empty());
-        assert!(Directory::parse("users: []").unwrap().is_empty());
         for bad in [
             "users:\n  - name: Alice\n    role: viewer\n",
-            "users:\n  - name: a\n    role: root\n",
             "users:\n  - name: a\n    role: viewer\n    password_hash: md5\n",
             "users:\n  - name: a\n    role: viewer\n    api_token_sha256: abc\n",
             "users:\n  - name: a\n    role: viewer\n  - name: a\n    role: admin\n",
+        ] {
+            assert!(UsersFile::parse(bad).unwrap().validate().is_err(), "{bad}");
+        }
+        for unparsable in [
+            "users:\n  - name: a\n    role: root\n",
             "users:\n  - name: a\n    role: viewer\n    inconnu: 1\n",
         ] {
-            assert!(Directory::parse(bad).is_err(), "{bad}");
+            assert!(UsersFile::parse(unparsable).is_err(), "{unparsable}");
         }
         // un haché bcrypt (ou autre) est refusé : Argon2id seulement
         let bcrypt = "users:\n  - name: a\n    role: viewer\n    password_hash: \"$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW\"\n";
-        assert!(Directory::parse(bcrypt).is_err());
+        assert!(UsersFile::parse(bcrypt).unwrap().validate().is_err());
+        // two tokens, same digest
+        let (_, sha) = new_api_token().unwrap();
+        let dup = format!(
+            "users:\n  - name: a\n    role: viewer\n    api_token_sha256: \"{sha}\"\n  - name: b\n    role: viewer\n    api_token_sha256: \"{sha}\"\n"
+        );
+        assert!(UsersFile::parse(&dup).unwrap().validate().is_err());
     }
 
     #[test]
@@ -538,7 +470,7 @@ mod tests {
         let t0 = Instant::now();
         let u = User {
             name: "alice".into(),
-            role: Role::Responder,
+            roles: Role::Responder.member_roles(),
         };
         let tok = s.create(u.clone(), t0).unwrap();
         assert_eq!(tok.len(), 64);

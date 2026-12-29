@@ -5,7 +5,6 @@
 //!   siemctl attack-update --version 20.1
 //!   siemctl soar list --status pending_approval
 //!   siemctl soar approve <id>
-//!   siemctl user add alice --role responder
 //!   siemctl audit verify
 //!
 //! Les secrets (REPLAY_PASSWORD, OPENSEARCH_ADMIN_PASSWORD) sont lus dans
@@ -18,7 +17,6 @@ mod bench;
 mod coverage;
 mod replay;
 mod soar;
-mod user;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -104,17 +102,9 @@ enum Command {
             global = true
         )]
         url: String,
-        /// Jeton d'API personnel (« siemctl user add ») : il signe la décision.
+        /// Jeton d'API personnel (« siem-api account token ») : il signe la décision.
         #[arg(long, env = "SIEM_API_TOKEN", hide_env_values = true, global = true)]
         token: Option<String>,
-    },
-    /// Comptes nominatifs du SIEM (fichier d'utilisateurs, hors git).
-    User {
-        #[command(subcommand)]
-        action: UserCommand,
-        /// Fichier d'utilisateurs (par défaut : secrets/siem-users.yml du dépôt).
-        #[arg(long, env = "SIEM_USERS_FILE", global = true)]
-        file: Option<PathBuf>,
     },
     /// Journal d'audit chaîné (index siem-audit).
     Audit {
@@ -132,24 +122,6 @@ enum Command {
         #[arg(long, env = "SIEM_CA_FILE", global = true)]
         ca_file: Option<PathBuf>,
     },
-}
-
-#[derive(Subcommand)]
-enum UserCommand {
-    /// Crée un compte, ou le remplace (mot de passe, rôle et jeton renouvelés).
-    Add {
-        name: String,
-        /// viewer, analyst, responder ou admin.
-        #[arg(long)]
-        role: String,
-        /// Ne pas créer de jeton d'API (connexion par le navigateur seulement).
-        #[arg(long)]
-        no_token: bool,
-    },
-    /// Supprime un compte (ses sessions et son jeton sont refusés sous 10 s).
-    Remove { name: String },
-    /// Liste les comptes (sans aucun secret).
-    List,
 }
 
 #[derive(Subcommand)]
@@ -389,23 +361,6 @@ async fn main() -> Result<()> {
             }
         }
         Command::AttackUpdate { version, output } => attack_update::run(&version, &output).await?,
-        Command::User { action, file } => {
-            let path = match file {
-                Some(p) => p,
-                None => find_upwards("secrets/siem-users.yml").context(
-                    "secrets/siem-users.yml introuvable : lancer ./scripts/init_env.ps1 ou passer --file",
-                )?,
-            };
-            match action {
-                UserCommand::Add {
-                    name,
-                    role,
-                    no_token,
-                } => user::add(&path, &name, &role, !no_token)?,
-                UserCommand::Remove { name } => user::remove(&path, &name)?,
-                UserCommand::List => user::list(&path)?,
-            }
-        }
         Command::Audit {
             action: AuditCommand::Verify { expect_head, index },
             url,
@@ -423,7 +378,7 @@ async fn main() -> Result<()> {
         }
         Command::Soar { action, url, token } => {
             let token = token.context(
-                "jeton d'API personnel absent : définir SIEM_API_TOKEN (créé par « siemctl user add »)",
+                "jeton d'API personnel absent : définir SIEM_API_TOKEN (créé par « siem-api account token »)",
             )?;
             let client = soar::Client::new(url, token)?;
             match action {

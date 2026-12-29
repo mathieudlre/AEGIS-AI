@@ -16,7 +16,7 @@ use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use siem_auth::users::Role;
+use siem_auth::access::Permission;
 use std::collections::BTreeMap;
 use tracing::warn;
 
@@ -256,7 +256,7 @@ pub async fn live(
     headers: HeaderMap,
     Query(p): Query<Params>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/live").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/live").await {
         return r;
     }
     let m = match minutes(p.minutes) {

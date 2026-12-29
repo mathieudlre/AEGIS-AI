@@ -94,6 +94,8 @@ jobs:
           set -euo pipefail
           pg() { docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres "$@"; }
           pg -c 'CREATE DATABASE siem_test_engine'
+          # Left without login by the siem-api tests, when they ran on this server
+          pg -c 'DROP ROLE IF EXISTS siem_engine'
           pg -c "CREATE ROLE siem_engine LOGIN PASSWORD 'ci-test-only'"
           pg -d siem_test_engine -1 -f - < crates/siem-api/migrations/20261229000001_engine_receipts.sql
           cargo test --offline --locked -p siem-engine -- --ignored --exact receipts::tests::receipt_recovery | tee "$RUNNER_TEMP/receipt-test.log"
@@ -248,7 +250,7 @@ jobs:
         shell: bash # pipefail: a failed "config" must fail the step
         run: |
           docker compose --env-file .env.example config --format json | python3 -I scripts/ci/check_compose.py core
-          for profile in ai observability lab; do
+          for profile in accounts ai observability lab; do
             docker compose --env-file .env.example --profile "$profile" config --format json |
               python3 -I scripts/ci/check_compose.py "$profile"
           done

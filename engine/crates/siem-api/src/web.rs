@@ -1,9 +1,9 @@
 //! API REST et interface de triage de siem-api (lot 6, ADR-0005).
 //!
-//! - Identité : comptes nominatifs (siem-auth, même fichier que siem-soar) ;
-//!   jeton d'API (`Bearer`) ou cookie de session.
-//! - Rôles : lecture dès `viewer` ; triage (statut, verdict, assignation) dès
-//!   `analyst` ; vérification du journal d'audit pour `admin`.
+//! - Identité : comptes et appartenances lus dans PostgreSQL à chaque requête
+//!   (AEGIS-006) ; jeton d'API (`Bearer`) ou cookie de session.
+//! - Droits : permissions refusées par défaut (`siem_auth::access`) ; lecture,
+//!   triage, décision sur une action, vérification du journal d'audit.
 //! - Anti-CSRF : en-tête `X-SIEM-Request` exigé sur toute requête POST de l'API.
 //! - Interface : HTML et JavaScript servis comme fichiers ; la politique CSP
 //!   interdit tout script en ligne (`script-src 'self'`).
@@ -18,8 +18,9 @@ use metrics::counter;
 use serde::Deserialize;
 use serde_json::json;
 use siem_audit::{ActorType, Entry, Outcome};
+use siem_auth::access::Permission;
 use siem_auth::gate::{CLEAR_COOKIE, Gate, Login, clean_name};
-use siem_auth::users::{Role, User};
+use siem_auth::users::{User, token_sha256, verify_password};
 use sqlx::PgPool;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -40,6 +41,7 @@ const APP_CSS: &str = include_str!("../static/app.css");
 pub struct AppState {
     pub db: PgPool,
     pub gate: Arc<Gate>,
+    pub identity: crate::identity::Identity,
     pub os: Arc<OpenSearch>,
     /// API interne de siem-soar (TLS mutuel)
     pub soar: Arc<crate::soar::SoarClient>,
@@ -60,11 +62,21 @@ fn cookies(headers: &HeaderMap) -> impl Iterator<Item = &str> {
         .filter_map(|v| v.to_str().ok())
 }
 
-fn identify(st: &AppState, headers: &HeaderMap) -> Option<User> {
+/// `Ok(None)`: no valid credential. `Err`: PostgreSQL unreachable, which callers
+/// answer with 503 and never treat as access.
+pub(crate) async fn identify(st: &AppState, headers: &HeaderMap) -> anyhow::Result<Option<User>> {
     let authorization = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok());
-    st.gate.identify(authorization, cookies(headers))
+    // a wrong Bearer never falls back to the cookie
+    if let Some(token) = Gate::bearer(authorization) {
+        return st.identity.by_token(&token_sha256(token)).await;
+    }
+    match st.gate.session_user(cookies(headers)) {
+        // the session only names the account: roles are read again
+        Some(u) => st.identity.find(&u.name).await,
+        None => Ok(None),
+    }
 }
 
 /// Fait isolé dans le journal d'audit ; un échec est compté et journalisé
@@ -75,17 +87,19 @@ pub(crate) async fn audit(st: &AppState, entry: Entry) {
     }
 }
 
-/// Utilisateur authentifié ayant au moins `role` ; sinon 401, ou 403 journalisé
+/// Utilisateur authentifié disposant de `needed` ; sinon 401, 403 journalisé, ou 503
 pub(crate) async fn require(
     st: &AppState,
     headers: &HeaderMap,
-    role: Role,
+    needed: Permission,
     route: &str,
 ) -> Result<User, Response> {
-    let Some(user) = identify(st, headers) else {
-        return Err(error(StatusCode::UNAUTHORIZED, "authentification requise"));
+    let user = match identify(st, headers).await {
+        Ok(Some(u)) => u,
+        Ok(None) => return Err(error(StatusCode::UNAUTHORIZED, "authentification requise")),
+        Err(e) => return Err(identity_unavailable(&e)),
     };
-    if !user.role.allows(role) {
+    if !user.can(needed) {
         audit(
             st,
             Entry::new(
@@ -95,19 +109,24 @@ pub(crate) async fn require(
                 Outcome::Denied,
                 ("route", route),
             )
-            .details(json!({"role": user.role.as_str(), "required": role.as_str()})),
+            .details(json!({"roles": user.role_names(), "required": needed.as_str()})),
         )
         .await;
         return Err(error(
             StatusCode::FORBIDDEN,
-            &format!(
-                "rôle {} insuffisant : {} requis",
-                user.role.as_str(),
-                role.as_str()
-            ),
+            &format!("droit {} requis", needed.as_str()),
         ));
     }
     Ok(user)
+}
+
+pub(crate) fn identity_unavailable(e: &anyhow::Error) -> Response {
+    counter!("siem_identity_errors_total").increment(1);
+    error!("identité : {e:#}");
+    error(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "service d'identité indisponible",
+    )
 }
 
 #[allow(clippy::result_large_err)]
@@ -196,7 +215,7 @@ async fn list_alerts(
     headers: HeaderMap,
     Query(q): Query<ListQuery>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/alerts").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/alerts").await {
         return r;
     }
     let status = match q.status.as_deref() {
@@ -217,7 +236,7 @@ async fn get_alert(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/alerts/{id}").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/alerts/{id}").await {
         return r;
     }
     let state = match db::get_alert(&st.db, id).await {
@@ -252,7 +271,7 @@ async fn transition(
     let user = match require(
         &st,
         &headers,
-        Role::Analyst,
+        Permission::Triage,
         "POST /api/alerts/{id}/transition",
     )
     .await
@@ -285,12 +304,22 @@ async fn assign(
     if let Err(r) = csrf(&headers) {
         return r;
     }
-    let user = match require(&st, &headers, Role::Analyst, "POST /api/alerts/{id}/assign").await {
+    let user = match require(
+        &st,
+        &headers,
+        Permission::Triage,
+        "POST /api/alerts/{id}/assign",
+    )
+    .await
+    {
         Ok(u) => u,
         Err(r) => return r,
     };
     if let Some(a) = &b.assignee
-        && st.gate.directory().find(a).is_none()
+        && match st.identity.find(a).await {
+            Ok(found) => found.is_none(),
+            Err(e) => return crate::web::identity_unavailable(&e),
+        }
     {
         return error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -313,7 +342,7 @@ async fn search(
     headers: HeaderMap,
     Query(p): Query<SearchParams>,
 ) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Viewer, "GET /api/search").await {
+    if let Err(r) = require(&st, &headers, Permission::Read, "GET /api/search").await {
         return r;
     }
     let bounded = match search::bound(&p, chrono::Utc::now()) {
@@ -333,7 +362,14 @@ async fn search(
 }
 
 async fn audit_verify(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    if let Err(r) = require(&st, &headers, Role::Admin, "GET /api/audit/verify").await {
+    if let Err(r) = require(
+        &st,
+        &headers,
+        Permission::AuditVerify,
+        "GET /api/audit/verify",
+    )
+    .await
+    {
         return r;
     }
     match db::audit_docs(&st.db).await {
@@ -353,8 +389,13 @@ async fn audit_verify(State(st): State<AppState>, headers: HeaderMap) -> Respons
 }
 
 async fn whoami(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    match require(&st, &headers, Role::Viewer, "GET /api/whoami").await {
-        Ok(u) => Json(json!({"name": u.name, "role": u.role.as_str()})).into_response(),
+    match require(&st, &headers, Permission::Read, "GET /api/whoami").await {
+        Ok(u) => Json(json!({
+            "name": u.name,
+            "roles": u.role_names(),
+            "permissions": u.permission_names(),
+        }))
+        .into_response(),
         Err(r) => r,
     }
 }
@@ -373,7 +414,7 @@ fn login_page(code: StatusCode, message: &str) -> Response {
 }
 
 async fn login_form(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    if identify(&st, &headers).is_some() {
+    if matches!(identify(&st, &headers).await, Ok(Some(_))) {
         return Redirect::to("/").into_response();
     }
     login_page(StatusCode::OK, "")
@@ -390,10 +431,34 @@ async fn login(
         Entry::new(&name, ActorType::Human, action, outcome, ("session", &name))
             .details(json!({"source_ip": source, "service": "siem-api"}))
     };
-    let (gate, n, p, s) = (st.gate.clone(), name.clone(), f.password, source.clone());
-    let outcome = tokio::task::spawn_blocking(move || gate.login(&n, &p, &s))
-        .await
-        .unwrap_or(Login::Refused { locked_now: false });
+    let outcome = if st.gate.is_locked(&name, &source) {
+        Login::Locked
+    } else {
+        // PostgreSQL unreachable: no login, and not counted as a wrong password
+        let hash = match st.identity.password_hash(&name).await {
+            Ok(h) => h,
+            Err(e) => {
+                return login_page_unavailable(&e);
+            }
+        };
+        // Argon2id is deliberately costly. An unknown account is verified against a
+        // dummy hash so timing does not reveal which accounts exist.
+        let password = f.password;
+        let ok = tokio::task::spawn_blocking(move || verify_password(hash.as_deref(), &password))
+            .await
+            .unwrap_or(false);
+        if ok {
+            match st.identity.find(&name).await {
+                Ok(Some(user)) => st.gate.open_session(user),
+                Ok(None) => Login::Refused { locked_now: false },
+                Err(e) => return login_page_unavailable(&e),
+            }
+        } else {
+            Login::Refused {
+                locked_now: st.gate.record_failure(&name, &source),
+            }
+        }
+    };
     match outcome {
         Login::Locked => {
             audit(&st, entry("login.locked", Outcome::Denied)).await;
@@ -415,6 +480,14 @@ async fn login(
             resp
         }
     }
+}
+
+fn login_page_unavailable(e: &anyhow::Error) -> Response {
+    let _ = identity_unavailable(e);
+    login_page(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Service d'identité indisponible. Réessayez plus tard.",
+    )
 }
 
 async fn logout(State(st): State<AppState>, headers: HeaderMap) -> Response {
@@ -441,10 +514,11 @@ async fn logout(State(st): State<AppState>, headers: HeaderMap) -> Response {
 }
 
 async fn index(State(st): State<AppState>, headers: HeaderMap) -> Response {
-    if identify(&st, &headers).is_none() {
-        return Redirect::to("/login").into_response();
+    match identify(&st, &headers).await {
+        Ok(Some(_)) => Html(INDEX_HTML).into_response(),
+        Ok(None) => Redirect::to("/login").into_response(),
+        Err(e) => identity_unavailable(&e),
     }
-    Html(INDEX_HTML).into_response()
 }
 
 fn asset(content_type: &'static str, body: &'static str) -> Response {
@@ -572,26 +646,20 @@ mod tests {
     use axum::http::Request;
     use http_body_util::BodyExt;
     use serde_json::Value;
-    use siem_auth::users::{Directory, hash_password, new_api_token};
     use tower::ServiceExt;
 
-    const PW: &str = "mot-de-passe-de-test";
+    const PW: &str = crate::identity::tests::PW;
 
-    fn gate() -> (Arc<Gate>, std::collections::HashMap<&'static str, String>) {
-        let hash = hash_password(PW).unwrap();
-        let mut tokens = std::collections::HashMap::new();
-        let mut yaml = String::from("users:\n");
-        for (name, role) in [("victor", "viewer"), ("ana", "analyst"), ("ada", "admin")] {
-            let (t, sha) = new_api_token().unwrap();
-            tokens.insert(name, t);
-            yaml.push_str(&format!(
-                "  - name: {name}\n    role: {role}\n    password_hash: \"{hash}\"\n    api_token_sha256: \"{sha}\"\n"
-            ));
-        }
-        (
-            Arc::new(Gate::new(Directory::parse(&yaml).unwrap())),
-            tokens,
-        )
+    /// Synthetic accounts imported in the test database; returns their API tokens
+    async fn seed(pool: &PgPool) -> std::collections::HashMap<String, String> {
+        let (file, tokens) = crate::identity::tests::synthetic_file(&[
+            ("victor", "viewer"),
+            ("ana", "analyst"),
+            ("rita", "responder"),
+            ("ada", "admin"),
+        ]);
+        crate::identity::import_users(pool, &file).await.unwrap();
+        tokens
     }
 
     /// OpenSearch injoignable : les routes doivent fonctionner « au mieux » sans lui
@@ -646,8 +714,9 @@ mod tests {
             .connect_lazy("postgres://u:p@127.0.0.1:9/x")
             .unwrap();
         let st = AppState {
+            identity: crate::identity::Identity::new(pool.clone()),
             db: pool,
-            gate: gate().0,
+            gate: Arc::new(Gate::new()),
             os: os(),
             soar: soar_client(),
             assist: None,
@@ -691,8 +760,9 @@ mod tests {
             .connect_lazy("postgres://u:p@127.0.0.1:9/x")
             .unwrap();
         let st = AppState {
+            identity: crate::identity::Identity::new(pool.clone()),
             db: pool,
-            gate: gate().0,
+            gate: Arc::new(Gate::new()),
             os: os(),
             soar: soar_client(),
             assist: None,
@@ -717,15 +787,118 @@ mod tests {
         );
     }
 
+    fn login_req(name: &str, password: &str) -> Request<Body> {
+        Request::builder()
+            .method("POST")
+            .uri("/login")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body(Body::from(format!("username={name}&password={password}")))
+            .unwrap()
+    }
+
+    fn cookie_req(uri: &str, cookie: &str) -> Request<Body> {
+        Request::builder()
+            .uri(uri)
+            .header("cookie", cookie)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    /// Login reads PostgreSQL, and a change in the tables applies to open sessions
+    #[tokio::test]
+    async fn login_and_revocation_over_http() {
+        let Some(db) = TestDb::new().await else {
+            return;
+        };
+        let t = seed(&db.pool).await;
+        let st = AppState {
+            db: db.pool.clone(),
+            gate: Arc::new(Gate::new()),
+            identity: crate::identity::Identity::new(db.pool.clone()),
+            os: os(),
+            soar: soar_client(),
+            assist: None,
+            assets: Default::default(),
+        };
+        for (name, pw) in [("ana", "mauvais-mot-de-passe"), ("inconnu", PW)] {
+            let (s, h, _) = send(&st, login_req(name, pw)).await;
+            assert_eq!(s, StatusCode::UNAUTHORIZED, "{name}");
+            assert!(!h.contains_key("set-cookie"));
+        }
+        let (s, h, _) = send(&st, login_req("ana", PW)).await;
+        assert_eq!(s, StatusCode::SEE_OTHER);
+        let cookie = h["set-cookie"].to_str().unwrap();
+        let cookie = cookie.split(';').next().unwrap().to_owned();
+        let (s, _, me) = send(&st, cookie_req("/api/whoami", &cookie)).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(me["roles"], json!(["analyst"]));
+        assert_eq!(me["permissions"], json!(["read", "triage", "ai.request"]));
+        // a wrong Bearer does not fall back to the valid cookie
+        let mut r = cookie_req("/api/whoami", &cookie);
+        r.headers_mut()
+            .insert("authorization", HeaderValue::from_static("Bearer faux"));
+        assert_eq!(send(&st, r).await.0, StatusCode::UNAUTHORIZED);
+        // role change, then disabling: the open session follows at once
+        sqlx::query(
+            "UPDATE membership SET roles = '{viewer}' \
+             WHERE user_id = (SELECT id FROM app_user WHERE name = 'ana')",
+        )
+        .execute(&db.pool)
+        .await
+        .unwrap();
+        let (_, _, me) = send(&st, cookie_req("/api/whoami", &cookie)).await;
+        assert_eq!(me["permissions"], json!(["read"]));
+        sqlx::query("UPDATE app_user SET disabled_at = now() WHERE name = 'ana'")
+            .execute(&db.pool)
+            .await
+            .unwrap();
+        let (s, _, _) = send(&st, cookie_req("/api/whoami", &cookie)).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        let (s, _, _) = send(&st, req("GET", "/api/whoami", Some(&t["ana"]), None)).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            send(&st, login_req("ana", PW)).await.0,
+            StatusCode::UNAUTHORIZED
+        );
+        db.drop().await;
+    }
+
+    /// PostgreSQL unreachable: 503, never an access, and no failed attempt counted
+    #[tokio::test]
+    async fn unreachable_identity_store_is_503() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(std::time::Duration::from_millis(300))
+            .connect_lazy("postgres://u:p@127.0.0.1:9/x")
+            .unwrap();
+        let st = AppState {
+            identity: crate::identity::Identity::new(pool.clone()),
+            db: pool,
+            gate: Arc::new(Gate::new()),
+            os: os(),
+            soar: soar_client(),
+            assist: None,
+            assets: Default::default(),
+        };
+        let (s, _, _) = send(&st, req("GET", "/api/whoami", Some("siem_x"), None)).await;
+        assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+        for _ in 0..6 {
+            let (s, h, _) = send(&st, login_req("ana", PW)).await;
+            assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+            assert!(!h.contains_key("set-cookie"));
+        }
+        assert!(!st.gate.is_locked("ana", "127.0.0.1"));
+    }
+
     #[tokio::test]
     async fn roles_csrf_versions_and_audit_end_to_end() {
         let Some(db) = TestDb::new().await else {
             return;
         };
-        let (gate, t) = gate();
+        let t = seed(&db.pool).await;
         let st = AppState {
             db: db.pool.clone(),
-            gate,
+            gate: Arc::new(Gate::new()),
+            identity: crate::identity::Identity::new(db.pool.clone()),
             os: os(),
             soar: soar_client(),
             assist: None,
@@ -814,7 +987,7 @@ mod tests {
             (s, b["state"]["version"].as_i64()),
             (StatusCode::OK, Some(3))
         );
-        // vérification du journal : admin seulement ; refus et décisions journalisés
+        // vérification du journal : auditor seulement ; refus et décisions journalisés
         assert_eq!(
             send(&st, req("GET", "/api/audit/verify", Some(&t["ana"]), None))
                 .await
@@ -875,10 +1048,10 @@ mod tests {
         let id = "2f1c9e2a-0b7e-4c1e-9b1a-1f2e3d4c5b6a";
         Mock::given(method("POST"))
             .and(path(format!("/v1/actions/{id}/approve")))
-            .and(body_json(json!({"actor": "ada"})))
+            .and(body_json(json!({"actor": "rita"})))
             .respond_with(
                 ResponseTemplate::new(409)
-                    .set_body_json(json!({"error": "ada a déjà approuvé cette action"})),
+                    .set_body_json(json!({"error": "rita a déjà approuvé cette action"})),
             )
             .expect(1)
             .mount(&soar)
@@ -888,10 +1061,11 @@ mod tests {
             .respond_with(ResponseTemplate::new(200).set_body_json(json!([{"id": id}])))
             .mount(&soar)
             .await;
-        let (gate, t) = gate();
+        let t = seed(&db.pool).await;
         let st = AppState {
             db: db.pool.clone(),
-            gate,
+            gate: Arc::new(Gate::new()),
+            identity: crate::identity::Identity::new(db.pool.clone()),
             os: os(),
             soar: Arc::new(crate::soar::SoarClient::new(
                 reqwest::Client::new(),
@@ -908,20 +1082,23 @@ mod tests {
         // analyst : rôle insuffisant, rien n'est transmis au SOAR
         let (s, _, _) = send(&st, req("POST", &uri, Some(&t["ana"]), None)).await;
         assert_eq!(s, StatusCode::FORBIDDEN);
+        // former admin: approval lost unless reviewer is granted (decision Q1)
+        let (s, _, _) = send(&st, req("POST", &uri, Some(&t["ada"]), None)).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
         // identifiant piégé : refusé avant tout appel
         let (s, _, _) = send(
             &st,
             req(
                 "POST",
                 "/api/actions/..%2F_cluster/approve",
-                Some(&t["ada"]),
+                Some(&t["rita"]),
                 None,
             ),
         )
         .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
-        // admin (>= responder) : transmis avec son nom, refus du SOAR relayé
-        let (s, _, b) = send(&st, req("POST", &uri, Some(&t["ada"]), None)).await;
+        // reviewer : transmis avec son nom, refus du SOAR relayé
+        let (s, _, b) = send(&st, req("POST", &uri, Some(&t["rita"]), None)).await;
         assert_eq!(s, StatusCode::CONFLICT, "{b}");
         let docs = db::audit_docs(&db.pool).await.unwrap();
         let actions: Vec<(&str, &str, &str)> = docs
@@ -937,11 +1114,11 @@ mod tests {
         assert!(actions.contains(&("ana", "authz.denied", "denied")));
         let req_pos = actions
             .iter()
-            .position(|a| *a == ("ada", "soar.approve.request", "success"))
+            .position(|a| *a == ("rita", "soar.approve.request", "success"))
             .expect("demande journalisée");
         let res_pos = actions
             .iter()
-            .position(|a| *a == ("ada", "soar.approve", "failure"))
+            .position(|a| *a == ("rita", "soar.approve", "failure"))
             .expect("résultat journalisé");
         assert!(req_pos < res_pos);
         assert!(siem_audit::verify(&docs).first_break.is_none());
@@ -986,10 +1163,11 @@ mod tests {
         let Some(db) = TestDb::new().await else {
             return;
         };
-        let (gate, t) = gate();
+        let t = seed(&db.pool).await;
         let st = AppState {
             db: db.pool.clone(),
-            gate,
+            gate: Arc::new(Gate::new()),
+            identity: crate::identity::Identity::new(db.pool.clone()),
             os: os(),
             soar: soar_client(),
             assist: None,

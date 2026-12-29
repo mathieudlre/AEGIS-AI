@@ -62,7 +62,7 @@ class Core(unittest.TestCase):
         self.assertEqual(api("GET", "/health"), (200, "ok"))
         self.assertEqual(api("GET", "/api/whoami")[0], 401)
         self.assertEqual(api("GET", "/api/whoami", "wrong-token")[0], 401)
-        self.assertEqual(api("GET", "/api/whoami", viewer), (200, {"name": "it-viewer", "role": "viewer"}))
+        self.assertEqual(api("GET", "/api/whoami", viewer), (200, {"name": "it-viewer", "roles": ["viewer"], "permissions": ["read"]}))
 
     def test_prometheus_scrapes_every_service(self):
         expected = {name: "up" for name in ("prometheus", "siem-api", "siem-engine", "siem-notify", "siem-soar", "vector")}

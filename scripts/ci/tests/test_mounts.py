@@ -138,7 +138,7 @@ class MountTests(unittest.TestCase):
         self.assertEqual(self.errors(), [])
         writes = {(name, mount["target"]) for name, service in self.services.items()
                   for mount in service["volumes"] if not mount["read_only"]}
-        self.assertEqual(writes, {("runner", "/data/reference.json"), ("siemctl", "/users.yml")})
+        self.assertEqual(writes, {("runner", "/data/reference.json")})
 
     def test_allowed_sources_are_confined(self):
         repo = Path(__file__).resolve().parents[3]
@@ -149,7 +149,6 @@ class MountTests(unittest.TestCase):
             ("probe", self.work / "data/addresses.txt", "/addresses.txt", True),
             ("victim-web", repo / "lab/nginx/nginx.conf", "/etc/nginx/nginx.conf", True),
             ("victim-web", repo / "lab/nginx/html", "/usr/share/nginx/html", True),
-            ("siemctl", self.work / "users.yml", "/users.yml", False),
             ("runner", self.work / "data", "/data", True),
             ("runner", self.work / "data/reference.json", "/data/reference.json", False),
             ("insider", self.work / "data", "/data", True),
