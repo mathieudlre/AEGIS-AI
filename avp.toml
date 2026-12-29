@@ -1,3 +1,5 @@
-[[check]]
+[check]
+
+[[check.steps]]
 name = "integration-mounts"
-command = "bash -n scripts/ci/integration.sh && python3 -I scripts/ci/tests/test_mounts.py"
+run = "bash -n scripts/ci/integration.sh && python3 -I scripts/ci/tests/test_mounts.py"
