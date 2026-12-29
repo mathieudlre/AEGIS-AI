@@ -5,7 +5,7 @@ passerelles l'exposent). Activé seulement si ``AI_PROVIDER=remote`` ET si
 ``AI_REMOTE_URL``, ``AI_REMOTE_MODEL`` et ``AI_REMOTE_KEY_FILE`` sont fournis.
 Les documents sont TOUJOURS pseudonymisés avant l'envoi (``pseudo.py``), et le
 réseau interne de siem-ai n'a pas de sortie : il faut en plus la surcharge
-Compose ``docker-compose.ai-remote.yml`` (choix explicite de l'exploitant).
+Compose ``deploy/docker-compose.ai-remote.yml`` (choix explicite de l'exploitant).
 """
 
 from __future__ import annotations
