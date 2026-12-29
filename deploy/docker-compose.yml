@@ -555,8 +555,8 @@ services:
     logging: *default-logging
 
   # Account administration (AEGIS-006), never started by "up":
-  #   docker compose run --rm siem-account add alice analyst,reviewer --token
-  # siem_identity only writes accounts, memberships and tokens.
+  #   docker compose run --rm siem-account add alice analyst,reviewer --token --by bob
+  # siem_identity only writes accounts, memberships, tokens and their trace.
   siem-account:
     image: aegis/api:${AEGIS_TAG:-dev}
     <<: *hardened

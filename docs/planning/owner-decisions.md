@@ -41,6 +41,7 @@ Decided on 2026-12-29.
 | Backups | One read-only account that reads all tenants, with rights granted table by table. The mechanism is open; `BYPASSRLS` needs explicit approval |
 | API tokens | `api_token` table; one tenant per token |
 | Platform audit chain | Deferred to AEGIS-009 |
+| Trace of account commands | Minimal append-only trace in lot A, with a declared operator name; the audited version comes with AEGIS-009 |
 | Delivery | Three pull requests, in order: A, B, C |
 | Login names | Unique across the platform; one account with one or more memberships |
 

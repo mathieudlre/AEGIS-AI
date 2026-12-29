@@ -34,7 +34,7 @@ Invoke-Pg @('test', '-s', "/backups/$Dump") | Out-Null
 if ($Replace) {
     Write-Host "!  -Replace : la base siem va être REMPLACÉE par $Dump." -ForegroundColor Yellow
     $objects = Invoke-Pg @('pg_restore', '--list', "/backups/$Dump")
-    foreach ($table in @('engine_receipt', 'engine_collision', 'engine_checkpoint', 'tenant', 'app_user', 'membership', 'api_token')) {
+    foreach ($table in @('engine_receipt', 'engine_collision', 'engine_checkpoint', 'tenant', 'app_user', 'membership', 'api_token', 'account_event')) {
         if (-not ($objects -match " TABLE DATA public $table ")) { throw "Sauvegarde antérieure à AEGIS-005 ou AEGIS-006 ($table absent)" }
     }
     docker compose stop siem-engine siem-soar siem-api pg-backup 2>&1 | Out-Null

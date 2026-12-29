@@ -114,7 +114,7 @@ add_accounts() {
   compose run --rm -T --quiet-pull siem-account-import || return 1
   refused 'already exist' compose run --rm -T --no-deps siem-account-import || return 1
   for name in viewer analyst analyst2; do
-    compose run --rm -T --no-deps siem-account add "it-$name" "${name%2}" --token \
+    compose run --rm -T --no-deps siem-account add "it-$name" "${name%2}" --token --by integration \
       <<< "$password" > "$W/data/$name.token" || return 1
   done
   # Safe to run again on an existing volume
@@ -188,6 +188,10 @@ identity_permissions() {
     denied 'UPDATE membership SET roles=roles WHERE false' &&
     denied 'UPDATE app_user SET disabled_at=NULL WHERE false' &&
     denied 'INSERT INTO api_token SELECT * FROM api_token WHERE false' &&
+    denied 'SELECT password_hash FROM app_user LIMIT 0' siem_identity &&
+    denied 'SELECT token_sha256 FROM api_token LIMIT 0' siem_identity &&
+    denied 'SELECT operator FROM account_event LIMIT 0' siem_identity &&
+    denied 'DELETE FROM account_event WHERE false' siem_identity &&
     denied 'SELECT actor FROM audit_log LIMIT 0' siem_identity &&
     denied 'SELECT alert_id FROM alert_state LIMIT 0' siem_identity &&
     denied 'UPDATE app_user SET platform_admin=true WHERE false' siem_identity &&
