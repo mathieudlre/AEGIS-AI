@@ -238,7 +238,8 @@ recovery() {
   [[ "$RID" =~ ^aegis-it-[0-9]{12}-[a-f0-9]{6}$ ]] && passed isolation || return 1
   echo "$RID" > "$W/data/recovery-run"
   recovery_test baseline | tee "$W/baseline.log" || return 1
-  awk '/^baseline-alerts /{print $2}' "$W/baseline.log" > "$W/data/alert-count"
+  sed -nE 's/^.*baseline-alerts ([0-9]+)$/\1/p' "$W/baseline.log" > "$W/data/alert-count"
+  [[ "$(cat "$W/data/alert-count")" =~ ^[0-9]+$ ]] || return 1
   before=$(sql postgres siem 'SELECT count(*) FROM engine_receipt') || return 1
   compose stop opensearch && recovery_test during_search_outage || return 1
   for ((i=0; i<60; i++)); do
