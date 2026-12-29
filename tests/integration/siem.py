@@ -2,13 +2,13 @@
 
 import base64
 import json
+import os
 import pathlib
 import socket
 import ssl
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
 
 DATA = pathlib.Path("/data")
 
@@ -59,9 +59,29 @@ def streams():
     return {s["name"]: s for account in body["account_details"] for s in account["stream_detail"]}
 
 
-def ssh_event(result, user, ip, host, when=None):
-    """Send one synthetic sshd line to Vector: RFC 5424 over TCP, octet counting."""
-    stamp = (when or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-    line = f"<38>1 {stamp} {host} sshd 4242 - - {result} password for {user} from {ip} port 50000 ssh2".encode()
+def drained(stream):
+    """True when every consumer of the stream has read and acknowledged all its messages."""
+    consumers = streams()[stream]["consumer_detail"]
+    return bool(consumers) and all(c["num_pending"] == 0 and c["num_ack_pending"] == 0 for c in consumers)
+
+
+def admin(method, path, body=None):
+    return opensearch(method, path, "admin", os.environ["OPENSEARCH_ADMIN_PASSWORD"], body)
+
+
+def stored_events(host):
+    status, body = admin("POST", "siem-events-*/_count", {"query": {"term": {"host.name": host}}})
+    return body["count"] if status == 200 else 0
+
+
+def ssh_events(events):
+    """Send synthetic sshd lines to Vector: RFC 5424 over TCP, octet counting.
+
+    Each event is (result, user, ip, host, time). One connection keeps their order.
+    """
+    lines = [
+        f"<38>1 {when:%Y-%m-%dT%H:%M:%S.%fZ} {host} sshd 4242 - - {result} password for {user} from {ip} port 50000 ssh2".encode()
+        for result, user, ip, host, when in events
+    ]
     with socket.create_connection(("vector", 5140), timeout=10) as connection:
-        connection.sendall(b"%d %s" % (len(line), line))
+        connection.sendall(b"".join(b"%d %s" % (len(line), line) for line in lines))

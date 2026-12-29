@@ -27,10 +27,21 @@ Without `SIEM_TEST_DATABASE_URL`, 14 `siem-api` tests return early and Cargo sti
 | Module | Checks |
 |---|---|
 | `test_core.py` | Exact services, health, consumers, API authentication, no route to the outside |
+| `test_bruteforce.py` | S-04, then S-03: exact alerts in OpenSearch and the API, one incident, three simulated responses |
 | `test_init.py` | Accounts, demo passwords, permissions, templates, retention, snapshots, streams |
 | `test_rerun.py` | Same definitions and no lost event after the scripts run again |
 
 The script also checks that the certificates survive a second run, that a missing or wrong password stops the initialization, and that every service stops without being killed.
+
+### Brute-force scenarios
+Events are synthetic sshd lines sent to Vector over syslog, with documentation addresses. No attack tool is used: injected events give exact times and counts, and need neither the lab nor its attacker.
+
+| Scenario | Events | Expected |
+|---|---|---|
+| S-04 | Four failures then a success; five failures 90 seconds apart then a success; five failures from five addresses then a success | 17 stored events; no alert, incident or action |
+| S-03 | Five failures in 20 seconds then a success, one source address | 6 stored events, 5 alerts, 1 incident with severity high, 3 actions `simulated` |
+
+The host and user of S-03 are not critical assets. A critical asset adds risk and can change the set of alerts.
 
 ## Cross-tenant matrix
 Two tenants contain the same usernames, addresses and events. Each row needs a test that fails if isolation is removed.

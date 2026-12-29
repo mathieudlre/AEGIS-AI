@@ -4,8 +4,9 @@ import json
 import os
 import pathlib
 import unittest
+from datetime import datetime, timezone
 
-from siem import DATA, opensearch, ssh_event, streams, wait_until
+from siem import DATA, admin, opensearch, ssh_events, stored_events, streams, wait_until
 
 SERVICE_ACCOUNTS = {
     "siem-vector": "VECTOR", "siem-engine": "ENGINE", "siem-soar": "SOAR",
@@ -26,10 +27,6 @@ STREAMS = {
 HOST = "it-init-01"
 
 
-def admin(method, path, body=None):
-    return opensearch(method, path, "admin", os.environ["OPENSEARCH_ADMIN_PASSWORD"], body)
-
-
 def service(name, method, path, body=None):
     return opensearch(method, path, name, os.environ[f"OPENSEARCH_{SERVICE_ACCOUNTS[name]}_PASSWORD"], body)
 
@@ -38,9 +35,10 @@ def names(folder):
     return sorted(path.stem for path in pathlib.Path("/dashboards", folder).glob("*.json"))
 
 
-def stored_events():
-    status, body = admin("POST", "siem-events-*/_count", {"query": {"term": {"host.name": HOST}}})
-    return body["count"] if status == 200 else 0
+def messages():
+    """Messages kept in the streams that the scripts must not touch."""
+    found = streams()
+    return {name: found[name]["state"]["messages"] for name in ("EVENTS", "ALERTS", "DLQ")}
 
 
 def definitions():
@@ -147,7 +145,8 @@ class SecondRun(unittest.TestCase):
     """Prepares test_rerun.py, which runs after the scripts have run again."""
 
     def test_reference_is_recorded(self):
-        ssh_event("Failed", "it-user", "192.0.2.10", HOST)
-        wait_until("one stored event", lambda: stored_events() == 1)
-        self.assertEqual(streams()["EVENTS"]["state"]["messages"], 1)
-        (DATA / "definitions.json").write_text(json.dumps(definitions()), encoding="utf-8")
+        ssh_events([("Failed", "it-init", "192.0.2.99", HOST, datetime.now(timezone.utc))])
+        wait_until("one stored event", lambda: stored_events(HOST) == 1)
+        self.assertGreaterEqual(messages()["EVENTS"], 1)
+        reference = {"definitions": definitions(), "messages": messages()}
+        (DATA / "reference.json").write_text(json.dumps(reference), encoding="utf-8")

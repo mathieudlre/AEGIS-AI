@@ -41,7 +41,7 @@ All data is synthetic.
 |---|---|---|
 | S-01 | Same event batch sent twice | One stored event per identity, no duplicate alert |
 | S-02 | Malformed or oversized event | Rejected or quarantined, and counted; never lost silently |
-| S-03 | Five SSH failures from one address within five minutes, then a success | The brute-force and success-after-brute-force rules each raise an alert, all in one incident. Low-level context alerts may also appear; AEGIS-004 fixes the exact expected set |
+| S-03 | Five SSH failures from one address within five minutes, then a success | Exactly five alerts in one incident: brute force (medium), success after brute force (high), and one cumulated-risk alert (high) for each of the host, the user and the source address. Test: `tests/integration/test_bruteforce.py` |
 | S-04 | Four failures, failures outside the window, or different source addresses | No brute-force alert |
 | S-05 | Tenant B requests tenant A's alert, incident, count, job, export or audit | No data or existence disclosed |
 | S-06 | Failures split between two tenants | No cross-tenant correlation |

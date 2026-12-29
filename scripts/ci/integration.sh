@@ -117,7 +117,10 @@ step start compose up -d --quiet-pull --wait --wait-timeout 300 \
   vector siem-engine siem-notify siem-soar siem-api pg-backup prometheus
 passed start || { finish; exit 1; }
 record_state
-step tests tests test_core test_init
+step core tests test_core
+# Needs a stack without any event: runs before the other tests that send some
+step bruteforce tests test_bruteforce
+step init tests test_init
 step init-again init_again siem-init
 step certs-again same_certificates
 step volumes-again init_again storage-init
