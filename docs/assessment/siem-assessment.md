@@ -101,7 +101,7 @@ Checked on 2026-12-28 against OSV and PyPI.
 | Option | Assessment |
 |---|---|
 | Upgrade when a fixed release exists | Preferred |
-| Dated `pip-audit` exception for this identifier only | Interim option. **Requires separate owner approval during AEGIS-003** |
+| Dated `pip-audit` exception for this identifier only | Owner approved on 2026-12-29. See the [time limit and removal conditions](../engineering/maintenance-policy.md#security-exceptions). |
 | Remove PyOD, or reimplement ECOD | Fallback. UEBA results would need full revalidation |
 
 Downgrading does not help, because older versions are affected too.

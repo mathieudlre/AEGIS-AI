@@ -130,7 +130,22 @@ t_exceptions() {
   row() { printf '%s%s\tcargo-deny\tdemo\t%s\t%s\n' "$h" "${3:-RUSTSEC-2026-0001}" "$1" "$2" > "$d/r.tsv"; }
   local c="$here/check_exceptions.sh"
   expect exceptions "repository register is valid today" 0 bash "$c" "$reg" "$deny"
-  expect exceptions "repository register is valid on 2027-02-28" 0 bash "$c" "$reg" "$deny" 2027-02-28
+  expect exceptions "last day of Pillow exception" 0 bash "$c" "$reg" "$deny" 2027-01-04
+  expect exceptions "Pillow exception expires" 1 bash "$c" "$reg" "$deny" 2027-01-05
+  because exceptions "137940: expired on 2027-01-05"
+  grep -v '^CVE-2026-137940' "$reg" > "$d/rust.tsv"
+  local pillow
+  pillow=$(grep '^CVE-2026-137940' "$reg")
+  sed 's/pillow==13.0.0/pillow==12.0.0/' "$reg" > "$d/wrong-version.tsv"
+  expect exceptions "different Pillow version refused" 1 bash "$c" "$d/wrong-version.tsv" "$deny" 2027-01-04
+  because exceptions "137940: wrong scope or dates"
+  { cat "$d/rust.tsv"; printf '%s' "${pillow/2027-01-05/2027-01-06}"; } > "$d/extended.tsv"
+  expect exceptions "extended expiry without final newline refused" 1 bash "$c" "$d/extended.tsv" "$deny" 2027-01-04
+  because exceptions "137940: wrong scope or dates"
+  { cat "$reg"; printf '%s\n' "$pillow"; } > "$d/duplicate.tsv"
+  expect exceptions "duplicate Pillow exception refused" 1 bash "$c" "$d/duplicate.tsv" "$deny" 2027-01-04
+  because exceptions "137940: duplicate"
+  expect exceptions "Rust register valid on 2027-02-28" 0 bash "$c" "$d/rust.tsv" "$deny" 2027-02-28
   expect exceptions "repository register fails on 2027-03-01" 1 bash "$c" "$reg" "$deny" 2027-03-01
   because exceptions "0543: expired on 2027-03-01"; because exceptions "0620: expired on 2027-03-01"
   row 2026-01-01 2026-04-01; expect exceptions "90 days accepted" 0 bash "$c" "$d/r.tsv" "$d/deny.toml" 2026-02-01
