@@ -13,6 +13,9 @@ Existing SIEM tests are the regression baseline. AEGIS adds isolation, rebuild a
 | Resilience | Ollama offline, database outage, NATS rebuild, full restore |
 | AI | Injection, false references, near-match entities, timeouts, caps |
 
+## PostgreSQL tests
+Without `SIEM_TEST_DATABASE_URL`, 14 `siem-api` tests return early and Cargo still reports them as passed. `scripts/ci/check_postgres_tests.sh` runs each one alone and requires the server log to show one database created and dropped. Add any new database test to `scripts/ci/postgres_tests.txt`; the script fails if the list and the source differ.
+
 ## Cross-tenant matrix
 Two tenants contain the same usernames, addresses and events. Each row needs a test that fails if isolation is removed.
 

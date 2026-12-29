@@ -32,11 +32,13 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 
 ## Additional constraints
 
-- The Pillow security exception needs separate approval during AEGIS-003.
+- Pillow (AEGIS-003, 2026-12-28): no exception. Wait for 13.1.0; `pip-audit` stays red and the pull request is not merged before.
 - ARM64 benchmarks must run on native hardware. Free native CI runners come first, when technically sufficient. A temporary OCI VM needs its own approval.
 - Backup decryption keys are kept in a password manager, with an independent offline recovery copy.
 - Two OTRF laboratory events and one derived test case are the only real telemetry allowed. They are for testing only and are never sent to an external LLM. The scripts that download full OTRF datasets must not be run until AEGIS-004 replaces them ([details](../../PROVENANCE.md#public-laboratory-test-data)).
-- The MIT declaration in the Rust manifests stays until AEGIS-003; removing it needs explicit approval.
+- The MIT declaration in the Rust manifests stays; removing it needs explicit approval.
+- Exceptions RUSTSEC-2026-0543 and RUSTSEC-2026-0620 are confirmed until 2027-03-01 (2026-12-28).
+- GitHub Actions runs only on pull requests to `main` at first, after a budget check. Dependabot is activated in a separate pull request.
 - SOAR stays in simulation mode during the MVP.
 - The Claude Code delegation setup is preserved: Haiku for exploration, Opus for architectural reasoning.
 - Import, commit, push, deployment and spending each need explicit approval.
@@ -45,6 +47,6 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 
 | Question | Proposed default | Needed before |
 |---|---|---|
-| Pillow exception, if no fixed release exists | Dated exception limited to this advisory | AEGIS-003 |
+| MIT declaration in the Rust manifests | Keep until decided; removal was tested in AEGIS-003 | AEGIS-021 |
 | Domain name | None | AEGIS-020 |
 | Final license | None | AEGIS-021 |

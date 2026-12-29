@@ -30,15 +30,18 @@ These rules reduce mistakes. They are **not a security boundary**. A script, a r
 After changing a rule, test it with dummy files in a disposable folder.
 
 ## Secret scanning
-Scan with the Gitleaks image pinned by digest, with redacted output, before every push. CI automation comes in AEGIS-003. Run from Git Bash at the repository root:
+CI scans every pull request. Also scan before every push, from Git Bash at the repository root:
 
 ```bash
 IMAGE=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
-export MSYS_NO_PATHCONV=1
-docker run --rm --network none -v "$(pwd -W):/repo:ro" $IMAGE dir /repo --redact --no-banner
-docker run --rm --network none -v "$(pwd -W):/repo:ro" $IMAGE git /repo --redact --no-banner
+bash scripts/ci/scan_secrets.sh . "$IMAGE"
 ```
 
+The script scans all branches without rename detection, changes made only in merge commits, and the working tree, including untracked files. It fails if nothing was scanned. The image must already be present locally.
+
 A clean scan does not prove that no secret exists.
+
+## Test output
+Never run Vector or Sigma tests directly from an agent: a failure can print OTRF event contents. Use `scripts/ci/run_filtered.sh`. `scripts/test_vector.ps1` prints unfiltered output and is reserved for the owner.
 
 The product uses its own AI providers and budget. A Claude Code subscription is not a runtime API.
