@@ -4,11 +4,13 @@ Usage: docker compose [OPTIONS] config --format json | python3 -I check_compose.
 With PROFILE (core, ai, observability or lab), the services must also be exactly
 those of core plus that profile. "core" is a plain "docker compose up".
 With "lab" or "lab-network", the lab must be isolated too.
+With "integration WORK_DIR", check all profiles against the test mount list.
 Exit codes: 0 isolated, 1 at least one violation, 2 unusable input.
 """
 
 import json
 import sys
+from pathlib import Path
 
 # Host ports published by the other stack
 SIEM_PORTS = {3000, 4222, 5601, 8025, 8080, 8222, 8686, 9090, 9100, 9101, 9104, 9200}
@@ -29,6 +31,72 @@ LAB_GATEWAYS = {"vector", "siem-soar"}  # logs in, response orders out
 
 CAPABILITIES = {"NET_ADMIN", "NET_RAW", "SYS_NICE"}  # used by the lab, inside its own network
 SOCKET_FOLDERS = {"", "/var", "/var/run", "/run"}
+
+
+def integration_mounts(work):
+    repo = Path(__file__).resolve().parents[2]
+    return {
+        ("dashboards-init", repo / "dashboards/saved-objects", "/saved-objects", True),
+        ("grafana", repo / "config/grafana/provisioning", "/etc/grafana/provisioning", True),
+        ("grafana", repo / "config/grafana/dashboards", "/var/lib/grafana/dashboards", True),
+        ("insider", repo / "tests/integration", "/tests", True),
+        ("insider", repo / "tests/samples", "/samples", True),
+        ("insider", work / "data", "/data", True),
+        ("insider", repo / "lab/victim-linux/auditd-replay/sample.log", "/auditd/sample.log", True),
+        ("nats", repo / "config/nats/nats-server.conf", "/etc/nats/nats-server.conf", True),
+        ("opensearch", repo / "config/opensearch/opensearch.yml", "/usr/share/opensearch/config/opensearch.yml", True),
+        ("pg-backup", repo / "config/postgres/pg-backup.sh", "/pg-backup.sh", True),
+        ("postgres", repo / "config/postgres/01-comptes.sh", "/docker-entrypoint-initdb.d/01-comptes.sh", True),
+        ("probe", repo / "tests/integration", "/tests", True),
+        ("probe", work / "data/addresses.txt", "/addresses.txt", True),
+        ("prometheus", repo / "config/prometheus/prometheus.yml", "/etc/prometheus/prometheus.yml", True),
+        ("prometheus", repo / "config/prometheus/rules", "/etc/prometheus/rules", True),
+        ("runner", repo / "tests/integration", "/tests", True),
+        ("runner", repo / "tests/samples", "/samples", True),
+        ("runner", repo / "dashboards", "/dashboards", True),
+        ("runner", work / "data", "/data", True),
+        ("runner", work / "data/reference.json", "/data/reference.json", False),
+        ("siem-api", repo / "config/incidents", "/etc/siem/incidents", True),
+        ("siem-api", repo / "config/assets", "/etc/siem/assets", True),
+        ("siem-engine", repo / "rules", "/etc/siem/rules", True),
+        ("siem-init", repo / "dashboards/index-templates", "/templates", True),
+        ("siem-init", repo / "dashboards/ism", "/ism", True),
+        ("siem-soar", repo / "rules", "/etc/siem/rules", True),
+        ("siem-soar", repo / "playbooks", "/etc/siem/playbooks", True),
+        ("siemctl", work / "users.yml", "/users.yml", False),
+        ("vector", repo / "collectors/vector", "/etc/vector", True),
+        ("victim-web", repo / "lab/nginx/nginx.conf", "/etc/nginx/nginx.conf", True),
+        ("victim-web", repo / "lab/nginx/html", "/usr/share/nginx/html", True),
+    }
+
+
+def mount_violations(config, work):
+    expected = integration_mounts(work)
+    for service, spec in config["services"].items():
+        if spec.get("volumes_from"):
+            yield f"{service}: inherited mounts"
+        for mount in spec.get("volumes", []):
+            if mount["type"] in ("volume", "tmpfs"):
+                continue
+            source = Path(mount["source"])
+            target = mount["target"]
+            key = (service, source, target, mount.get("read_only", False))
+            if mount["type"] != "bind" or key not in expected or mount.get("bind", {}).get("propagation"):
+                yield f"{service}: unexpected mount at {target}"
+                continue
+            expected.remove(key)
+            if not source.exists() or source.resolve() != source:
+                yield f"{service}: missing or redirected source for {target}"
+    for service, _, target, _ in sorted(expected):
+        yield f"{service}: missing mount at {target}"
+    for name, volume in config.get("volumes", {}).items():
+        if volume.get("driver_opts") or volume.get("driver", "local") != "local":
+            yield f"{name}: custom volume driver or options"
+    if config.get("configs"):
+        yield "unexpected Compose configs"
+    files = {name: Path(spec["file"]) for name, spec in config.get("secrets", {}).items() if "file" in spec}
+    if files != {"siem_users": work / "users.yml"}:
+        yield "unexpected file-backed secrets"
 
 
 def violations(config):
@@ -101,7 +169,9 @@ def lab_violations(config):
 
 def main():
     profile = sys.argv[1] if len(sys.argv) > 1 else None
-    if len(sys.argv) > 2 or (profile is not None and profile not in {*PROFILES, "lab-network"}):
+    if profile == "integration" and len(sys.argv) == 3:
+        work = Path(sys.argv[2]).resolve()
+    elif len(sys.argv) > 2 or (profile is not None and profile not in {*PROFILES, "lab-network"}):
         print(f"unknown profile: {sys.argv[1:]}", file=sys.stderr)
         return 2
     try:
@@ -114,6 +184,8 @@ def main():
         print("unusable configuration: no service", file=sys.stderr)
         return 2
     found = list(violations(config))
+    if profile == "integration":
+        found += mount_violations(config, work)
     if profile in ("lab", "lab-network"):
         found += lab_violations(config)
     if profile in PROFILES:

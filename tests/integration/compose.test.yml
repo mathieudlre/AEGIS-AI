@@ -39,8 +39,9 @@ services:
     volumes:
       - &tests ../tests/integration:/tests:ro
       - &samples ../tests/samples:/samples:ro
-      - &dashboards ../dashboards:/dashboards:ro
-      - &data "${IT_DIR:?set by integration.sh}/data:/data"
+      - ../dashboards:/dashboards:ro
+      - &data "${IT_DIR:?set by integration.sh}/data:/data:ro"
+      - ${IT_DIR}/data/reference.json:/data/reference.json
       - &ca
         type: volume
         source: certs
@@ -58,7 +59,6 @@ services:
     volumes:
       - *tests
       - *samples
-      - *dashboards
       - *data
       - *ca
       - type: volume
@@ -68,7 +68,7 @@ services:
         volume: { subpath: admin }
       - firewall-logs:/logs/firewall
       - suricata-logs:/logs/suricata
-      - ../lab/victim-linux/auditd-replay:/auditd:ro
+      - ../lab/victim-linux/auditd-replay/sample.log:/auditd/sample.log:ro
 
   # Client on the lab network, like the attacker. No password, no other network.
   probe:

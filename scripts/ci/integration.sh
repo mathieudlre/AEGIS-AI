@@ -11,9 +11,11 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && { pwd -W 2> /dev/null || pwd; })
 random() { od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
 compose_run "aegis-it-$(date -u +%y%m%d%H%M%S)-$(random 3)"
 repo=$(dirname "$(dirname "$here")")
-W="$1/$RID"
+mkdir -p "$1"
+W=$(cd "$1" && { pwd -W 2> /dev/null || pwd -P; })/$RID
+mkdir -m 700 "$W"
 mkdir -p "$W/logs" "$W/data" "$W/private"
-chmod 700 "$W"
+touch "$W/data/reference.json" "$W/data/addresses.txt"
 cd "$repo"
 
 # One random value per CHANGE_ME. A variable of the calling shell would win over
@@ -92,7 +94,7 @@ trap on_exit EXIT
 isolated() {
   local python=${PYTHON:-python3}
   compose config --format json | "$python" -I "$here/check_compose.py" core &&
-    compose --profile '*' config --format json | "$python" -I "$here/check_compose.py" &&
+    compose --profile '*' config --format json | "$python" -I "$here/check_compose.py" integration "$W" &&
     compose --profile lab config --format json | "$python" -I "$here/check_compose.py" lab-network
 }
 # One account per role, and a second analyst
