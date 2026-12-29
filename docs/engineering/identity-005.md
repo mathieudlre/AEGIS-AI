@@ -1,113 +1,110 @@
-# AEGIS-005 — Identité et reprise
+# AEGIS-005 — Identity and recovery
 
-Le moteur utilise le tenant par défaut de siem-core et le sujet de la souscription NATS.
-Un champ fourni par le message ne peut pas sélectionner le tenant. Les connecteurs
-CloudTrail et M365 utilisent l’UUID source valide. Les autres événements utilisent
-l’empreinte SHA-256 du contenu avant troncature. Le numéro JetStream sert au suivi.
-La première version reçue fait foi. Les variantes d’un même UUID sont écartées et
-comptées une fois par empreinte dans `siem_identity_collisions_total`.
+The engine uses the default tenant from siem-core and the NATS subscription
+subject. A field supplied in a message cannot select the tenant. CloudTrail and
+M365 connectors use a valid source UUID. Other events use the SHA-256 digest of
+the content before truncation. The JetStream sequence number is used for
+tracking. The first version received is authoritative. Variants of the same UUID
+are discarded and counted once per digest in `siem_identity_collisions_total`.
 
-Les reçus et collisions contiennent des empreintes. L’état de corrélation et le lot
-d’alertes à livrer peuvent contenir des données d’événements. Ils entrent dans les
-sauvegardes PostgreSQL, y compris si la livraison réussit ensuite. **Le propriétaire
-a approuvé ce contenu dans les sauvegardes conservées 14 jours.** Aucune purge de
-reçus ni modification de rétention prévue. Surveiller la croissance des tables et
-le coût de chaque instantané.
+Receipts and collisions contain digests. Correlation state and the batch of
+alerts awaiting delivery may contain event data. They are included in PostgreSQL
+backups, even after delivery succeeds. **The owner approved this content being
+included in backups retained for 14 days.** No receipt purge or retention change
+is planned. Monitor table growth and the cost of each snapshot.
 
-## Rejeu et erreurs de livraison
+## Replay and delivery errors
 
-Un rejeu identique via `siemctl replay` conserve l’identité de l’événement.
-Pour simuler de nouvelles occurrences CloudTrail, le laboratoire attribue un
-nouvel UUID par enregistrement. Surveiller `SiemCollisionIdentite` si une source
-réutilise un UUID avec un contenu différent.
+An identical replay through `siemctl replay` preserves the event identity. To
+simulate new CloudTrail occurrences, the lab assigns a new UUID to each record.
+Monitor `SiemCollisionIdentite` if a source reuses a UUID with different content.
 
-OpenSearch peut refuser un document et accepter ses voisins. Les erreurs de
-mapping ou de format reconnues par document sont envoyées à `dlq.alerts`.
-Un HTTP 413 provoque une division du lot jusqu’à isoler les documents trop
-volumineux. Le moteur attend l’accusé JetStream pour chaque alerte, y compris
-en DLQ. Seules les alertes indexées passent dans `alerts.>`. Les problèmes
-d’autorisation, les statuts inconnus, les réponses incohérentes et les pannes
-de transport suspendent la consommation et conservent le lot en attente.
+OpenSearch can reject one document while accepting its neighbors. Recognized
+per-document mapping or format errors are sent to `dlq.alerts`. An HTTP 413
+causes the batch to be split until oversized documents are isolated. The engine
+waits for a JetStream acknowledgement for every alert, including alerts sent to
+the DLQ. Only indexed alerts are published to `alerts.>`. Authorization errors,
+unknown statuses, inconsistent responses, and transport failures suspend
+consumption and keep the batch pending.
 
-`SiemAlerteRejetee` signale une mise en quarantaine. Le stream DLQ existant
-conserve le document livré, avec son identifiant et le statut HTTP en
-en-tête, selon ses plafonds existants (7 jours et 256 Mio par défaut).
-Restreindre l’accès comme aux événements bruts. Examiner le mapping et le
-document avant toute réindexation contrôlée avec le même identifiant et
-l’index de la date de détection. Un rejeu de l’événement sera dédupliqué.
-Aucune relance automatique des notifications pour les documents en DLQ.
-Le moteur compare la taille JSON avec les en-têtes à la limite annoncée par
-NATS (1 Mio par défaut). En cas de dépassement, `alerts.*` et `dlq.alerts`
-reçoivent une version réduite avec le même identifiant, la règle, le niveau,
-le tag `nats_truncated`, `siem.truncated=true` et la taille JSON initiale
-`siem.original_bytes`. Les IP et ports source et destination restent intacts.
-Le nom de l’hôte et le titre de la règle sont limités à 256 caractères chacun.
-Vérifier le nom complet avant d’approuver une isolation d’hôte.
+`SiemAlerteRejetee` reports that a document was quarantined. The existing DLQ
+stream retains the delivered document with its ID and HTTP status in a header,
+under its existing limits (7 days and 256 MiB by default). Restrict access as for
+raw events. Inspect the mapping and document before controlled reindexing with
+the same ID and the detection-date index. Replaying the event will be
+deduplicated. Notifications for documents in the DLQ are not retried
+automatically. The engine compares the JSON payload and headers with the limit
+advertised by NATS (1 MiB by default). When the limit is exceeded, `alerts.*`
+and `dlq.alerts` receive a reduced version with the same ID, rule, level,
+`nats_truncated` tag, `siem.truncated=true`, and the original JSON size in
+`siem.original_bytes`. Source and destination IP addresses and ports remain
+intact. Host name and rule title are each limited to 256 characters. Verify the
+full host name before approving host isolation.
 
-La version réduite garde le nom du compte s’il compte au plus 256 caractères,
-sans le tronquer. Un nom plus long est omis pour éviter de cibler un compte à
-partir d’un nom tronqué. Elle omet toujours `user.id` et `user.target`, donc
-le compte visé ne peut pas être confondu avec le compte source. Elle omet aussi
-le système de l’hôte, le processus, les enrichissements, les détails de
-corrélation, les facteurs de risque, les sélections et les métadonnées
-facultatives de la règle. Elle remplace le message et les tags d’origine.
-Le champ `siem.source_event` vaut `null` et `siem.source_event_id` reste intact.
+The reduced version keeps the account name if it is at most 256 characters,
+without truncating it. A longer name is omitted to avoid targeting an account
+with a truncated name. `user.id` and `user.target` are always omitted, so the
+target account cannot be confused with the source account. The host OS, process,
+enrichments, correlation details, risk factors, selections, and optional rule
+metadata are also omitted. The original message and tags are replaced.
+`siem.source_event` is `null`, while `siem.source_event_id` remains unchanged.
 
-OpenSearch reçoit toujours le document entier. En cas de rejet d’une alerte
-réduite, la DLQ ne contient donc **aucune copie intégrale** et le lot en
-attente est effacé après livraison. La reconstruction nécessite les données
-source encore disponibles. Si même cette version ne passe pas ou si NATS
-est indisponible, la livraison reste en attente et le compteur
-`siem_output_errors_total{output="nats"}` augmente.
+OpenSearch always receives the full document. If it rejects a reduced alert,
+the DLQ therefore contains **no full copy** and the pending batch is cleared
+after delivery. Reconstruction requires the source data to remain available. If
+even the reduced version does not fit, or NATS is unavailable, delivery remains
+pending and `siem_output_errors_total{output="nats"}` increases.
 
-## Mise à niveau
+## Upgrade
 
-1. Suspendre les producteurs, vider les messages en attente et sauvegarder ensemble
-   la base, les streams et le KV. Les anciens événements déjà acquittés n’ont aucun
-   reçu. Un rejeu historique pourra créer des alertes avec les nouveaux identifiants.
-2. Arrêter le moteur précédent. Définir un secret distinct `PG_ENGINE_PASSWORD`.
-   Sur une base neuve, l’initialisation crée le rôle. Sur volume existant, démarrer
-   PostgreSQL avec le nouveau montage et exécuter avant les migrations, depuis
-   le projet Compose autorisé, la commande suivante.
+1. Pause producers, drain pending messages, and back up the database, streams,
+   and KV together. Previously acknowledged events have no receipt. A historical
+   replay may create alerts with the new IDs.
+2. Stop the previous engine. Set a separate `PG_ENGINE_PASSWORD` secret. On a
+   new volume, initialization creates the role. On an existing volume, start
+   PostgreSQL with the new mount and run the following command from the approved
+   Compose project before applying migrations.
 
    ```sh
    docker compose exec -T postgres sh /docker-entrypoint-initdb.d/01-comptes.sh --engine-only
    ```
 
-3. Vérifier les droits du rôle existant et son secret. La commande ne change pas
-   un mot de passe existant. Appliquer les migrations via siem-api-migrate puis
-   appliquer le modèle d’index et les autorisations NATS incluant `dlq.alerts`.
-   Démarrer un seul moteur et Vector. Vérifier les reçus et la livraison avant reprise.
-4. Si PostgreSQL est inaccessible ou l’issue du commit incertaine, le moteur
-   s’arrête. Au redémarrage, il recharge le dernier instantané validé et livre
-   les alertes en attente avant de lire les messages. KV sert à la transition
-   initiale. Après validation, PostgreSQL fait autorité.
+3. Verify the existing role's permissions and secret. The command does not
+   change an existing password. Apply migrations through siem-api-migrate, then
+   apply the index template and NATS permissions, including `dlq.alerts`. Start
+   one engine and Vector. Verify receipts and delivery before resuming input.
+4. If PostgreSQL is unavailable or the commit outcome is uncertain, the engine
+   stops. On restart, it loads the latest committed snapshot and delivers
+   pending alerts before reading messages. KV is used for the initial
+   transition. After validation, PostgreSQL is authoritative.
 
-## Retour arrière
+## Rollback
 
-Suspendre les entrées, attendre que `engine_checkpoint.pending IS NULL` et que les
-acquittements soient terminés. En cas de panne, conserver le lot et rétablir les
-sorties avant de revenir en arrière. Arrêter les écrivains. Restaurer les versions
-compatibles du moteur, de Vector et de l’API avec la sauvegarde coordonnée de
-bascule après accord sur les pertes possibles. Tester d’abord sur une copie.
-Ne jamais vider les reçus indépendamment des fenêtres. La restauration en place
-refuse les sauvegardes antérieures à 005. Un retour à ces versions nécessite leur
-propre procédure de restauration. Réconcilier aussi OpenSearch et les notifications.
+Pause input and wait until `engine_checkpoint.pending IS NULL` and all
+acknowledgements are complete. If an outage occurs, keep the batch and restore
+outputs before rolling back. Stop writers. Restore compatible engine, Vector,
+and API versions with the coordinated cutover backup, after agreeing on
+possible data loss. Test on a copy first. Never clear receipts independently of
+the windows. In-place restore rejects backups made before 005. Returning to
+those versions requires their own restore procedure. Reconcile OpenSearch and
+notifications as well.
 
-## Limites à vérifier en intégration
+## Integration limits to verify
 
-- Deux lignes syslog indiscernables au niveau du collecteur restent indiscernables,
-  notamment à la seconde en RFC 3164. Le champ `siem.syslog_timestamp_present` indique si
-  Vector fournit une heure au transformateur, y compris une heure synthétisée.
-  Si elle manque, utiliser l’heure du journal nginx si disponible, sinon celle
-  de réception. Deux réceptions peuvent alors produire deux identifiants.
-  Le rejeu du message déjà normalisé dans NATS conserve son empreinte. Une ancienne ligne tronquée sans empreinte complète va en DLQ.
-- OpenSearch réutilise le même index et le même identifiant lors d’une reprise.
-  Une republication NATS hors de la fenêtre de déduplication peut être reçue deux
-  fois en aval. Les consommateurs doivent conserver l’identifiant d’alerte.
-- Le scénario de reprise est réservé à la pile CI jetable. Il coupe OpenSearch,
-  attend le lot validé, arrête le moteur, recrée EVENTS, puis vérifie la reprise
-  avec le même identifiant et les mêmes reçus. Il coupe ensuite PostgreSQL
-  et vérifie la prise en charge du message à la reconnexion. Les tests
-  d’ingestion couvrent un rejeu sans en-tête de déduplication et une collision répétée. Les scénarios S-03 et S-04 vérifient
-  les seuils de corrélation. Utiliser uniquement des données synthétiques.
+- Syslog lines that are indistinguishable at the collector remain
+  indistinguishable, particularly at second resolution in RFC 3164.
+  `siem.syslog_timestamp_present` indicates whether Vector supplied a timestamp
+  to the transform, including a synthesized timestamp. If it is missing, use
+  the nginx log time if available, otherwise the receive time. Two receptions
+  can then produce two IDs. Replaying the already-normalized NATS message keeps
+  its digest. An older truncated line without a full digest goes to the DLQ.
+- OpenSearch reuses the same index and ID during recovery. A NATS republish
+  outside the deduplication window may be received twice downstream. Consumers
+  must retain the alert ID.
+- The recovery scenario is limited to the disposable CI stack. It disconnects
+  OpenSearch, waits for the committed batch, stops the engine, recreates EVENTS,
+  then verifies recovery with the same ID and receipts. It then disconnects
+  PostgreSQL and checks that the message is handled after reconnection.
+  Ingestion tests cover replay without a deduplication header and a repeated
+  collision. Scenarios S-03 and S-04 verify correlation thresholds. Use
+  synthetic data only.
