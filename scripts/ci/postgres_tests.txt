@@ -1,0 +1,14 @@
+assist::tests::analyses_are_stored_and_append_only
+db::tests::audit_log_refuses_update_delete_truncate
+db::tests::concurrent_transitions_only_one_wins
+db::tests::insert_is_idempotent_and_listed
+db::tests::transitions_are_checked_versioned_and_audited
+db::tests::untriaged_alerts_need_no_copy_and_triaged_ones_wait_for_it
+incident_db::tests::alerts_from_one_source_are_grouped_in_one_incident
+incident_db::tests::lifecycle_versions_metrics_and_append_only_records
+priority::tests::verdicts_reorder_the_queue
+report::tests::report_aggregates_the_period
+web::tests::incidents_end_to_end_over_http
+web::tests::internal_audit_endpoint_chains_soar_facts
+web::tests::roles_csrf_versions_and_audit_end_to_end
+web::tests::soar_decisions_are_audited_and_carry_the_account_name

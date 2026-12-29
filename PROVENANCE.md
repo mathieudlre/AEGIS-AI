@@ -8,7 +8,7 @@ AEGIS Sentinel is built on a snapshot of the owner's public SIEM repository, imp
 | Source commit (SHA-256) | `e0d90888894b64a88ce69831a46bd4d83343e8eb104ff5232df8fa55982d7099` |
 | Source tree (SHA-256) | `1b547a2a43257ec32289a8dc6210733d8617fee70c5dfba9efafd056dc19fd30` |
 | Import date | 2026-12-28 |
-| Import commit in AEGIS (SHA-1) | `f0929bf`, "feat: import SIEM snapshot e0d90888" |
+| Import commit in AEGIS (SHA-1) | `129df1a`, "feat: import SIEM snapshot e0d90888" (`f0929bf` before the [history rewrite](#history-rewrite)) |
 | Tracked files in the source | 457 |
 | Retained, byte-identical | 447 (402 in use, 45 archived) |
 | Excluded | 10 |
@@ -34,7 +34,7 @@ The 10 excluded files are all under `deploy/kubernetes/`: `README.md`, `api.yaml
 
 Reason: Kubernetes is outside the MVP ([AEGIS-ADR-001](docs/adr/001.md)). Consequences:
 
-- The `kubernetes` job of the archived CI workflow cannot run. AEGIS-003 must remove it.
+- The `kubernetes` job of the archived CI workflow cannot run. The AEGIS workflow does not include it.
 - Four links in the archived documentation are dead.
 - No imported code, test or Compose file depends on this folder.
 
@@ -60,7 +60,7 @@ All other samples are described as synthetic by the SIEM. A pattern search for p
 ## Licensing status
 
 - The SIEM declares `MIT` in `engine/Cargo.toml`, inherited by its 13 crates. It has no `LICENSE` file.
-- All `Cargo.toml` files and `engine/deny.toml` are unchanged. Removing the MIT declaration is deferred to AEGIS-003 and needs explicit owner approval.
+- AEGIS removed that declaration on 2026-12-28 with owner approval, because the AEGIS license is undecided. `engine/deny.toml` now skips unpublished workspace crates only; third-party licenses are still checked ([results](docs/assessment/ci-baseline-report.md#effect-of-removing-the-mit-declaration)). Copies already published under the SIEM declaration are unaffected.
 - The AEGIS license is undecided until AEGIS-021. Until then, no reuse rights are granted for AEGIS. The copy already published in the SIEM repository is unaffected.
 
 ## Reading imported references
@@ -75,3 +75,24 @@ Comments in the imported code keep their original wording. `ADR-0001` to `ADR-00
 ## Later changes
 
 Later SIEM fixes are ported by hand and cite their source commit. There is no automatic synchronization. The SIEM repository is never modified from here.
+
+Imported files changed in AEGIS since the import commit. Integrity checks against the manifest must target `129df1a`, not `main`:
+
+| Issue | Files | Change |
+|---|---|---|
+| AEGIS-003 | `ai/requirements.txt`, `ai/requirements-dev.txt` | Now generated locks with hashes; direct versions moved to `.in` files, unchanged |
+| AEGIS-003 | `ai/Dockerfile` | Installs from the locks, wheels only |
+| AEGIS-003 | `scripts/test_vector.ps1` | Reads the Vector image from `docker-compose.yml` |
+| AEGIS-003 | `engine/Cargo.toml` and the 13 `engine/crates/*/Cargo.toml` | MIT declaration removed |
+| AEGIS-003 | `engine/deny.toml` | `private = { ignore = true }` added; comment updated |
+
+## History rewrite
+
+On 2026-12-28 the owner made the repository public, then asked to remove a personal e-mail address from two early commits. Author and committer addresses were replaced by the GitHub noreply address. File contents, dates and messages are unchanged, but every commit ID changed because the first commit was affected. The GitHub repository was recreated, so earlier pull requests and CI runs no longer exist there.
+
+| Commit | Before | After |
+|---|---|---|
+| Import of the SIEM snapshot | `f0929bf` | `129df1a` |
+| Merge of AEGIS-002, subject of the AEGIS-003 baseline | `0aa35dc` | `8759dfe` |
+
+Reports written before the rewrite keep the old IDs as historical facts.

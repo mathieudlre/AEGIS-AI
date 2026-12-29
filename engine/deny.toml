@@ -29,9 +29,11 @@ ignore = [
 ]
 
 # --- Licences ----------------------------------------------------------------
-# Licences permissives compatibles avec la licence MIT du projet.
+# Permissive third-party licenses only. The AEGIS license is undecided (AEGIS-021).
 # Aucune licence copyleft forte (GPL, AGPL, SSPL) n'est acceptée dans le binaire.
 [licenses]
+# Skips only unpublished workspace crates (`publish = false`), never third-party ones.
+private = { ignore = true }
 allow = [
   "MIT",
   "Apache-2.0",

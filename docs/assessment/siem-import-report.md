@@ -60,6 +60,8 @@ One early scan of an archive stream processed 0 bytes and proved nothing. It was
 
 The Definition of Done requires existing SIEM tests to pass. On 2026-12-28 the owner approved deferring application tests to AEGIS-003. Not run: Rust, Python, Vector, promtool, Compose validation, `cargo deny` and image builds. The `check_*.ps1` scripts were not run either; AEGIS-004 replaces them.
 
+**Closed by AEGIS-003:** these checks were run on 2026-12-28, see the [baseline report](ci-baseline-report.md).
+
 ## Known limitations
 
 - The archived CI cannot be enabled as is: its `kubernetes` job needs excluded files.
@@ -86,9 +88,9 @@ Compare the content of the import commit with the manifest. No output means that
 
 ```bash
 awk -F'\t' 'NR>1 && $7!="excluded" {print $6, $2}' docs/assessment/siem-import-manifest.tsv |
-  xargs -P 8 -n 2 sh -c '[ "$(git cat-file blob "f0929bf:$2" | sha256sum | cut -c1-64)" = "$1" ] || echo "DIFFERENT $2"' _
+  xargs -P 8 -n 2 sh -c '[ "$(git cat-file blob "129df1a:$2" | sha256sum | cut -c1-64)" = "$1" ] || echo "DIFFERENT $2"' _
 ```
 
 ## Rollback
 
-Before merge, abandon the branch. After merge, revert the documentation commits (newest first), then the import and line-ending commits, without rewriting history. This restores the previous `.env.example` and removes only the files added by the import. Merge with a merge commit, not a squash: the provenance documents and `.gitleaksignore` cite commit `f0929bf`.
+Before merge, abandon the branch. After merge, revert the documentation commits (newest first), then the import and line-ending commits, without rewriting history. This restores the previous `.env.example` and removes only the files added by the import. Merge with a merge commit, not a squash: the provenance documents and `.gitleaksignore` cite the import commit, now `129df1a` ([history rewrite](../../PROVENANCE.md#history-rewrite)).

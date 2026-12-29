@@ -1,6 +1,6 @@
 # Issue backlog
 
-The owner approved this backlog on 2026-12-28 (D09). AEGIS-000, AEGIS-001 and AEGIS-002 are done. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
+The owner approved this backlog on 2026-12-28 (D09). AEGIS-000, AEGIS-001 and AEGIS-002 are done. AEGIS-003 is in progress. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
 
 Rules for every issue:
 
@@ -66,10 +66,11 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Approved exception to the Definition of Done: application tests were not run and are deferred to AEGIS-003. See the [report](../assessment/siem-import-report.md).
 
 ## AEGIS-003 — Green CI and dependency baseline
-- Status: TODO; milestone: M1; dependencies: AEGIS-002
+- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-002
 - Scope: Run the imported CI in AEGIS. Lock Python dependencies with hashes, align the Vector version, resolve the Pillow advisory, apply the maintenance policy. Start from the archived workflow in `docs/legacy/siem/repository-config/`, without its `kubernetes` job. Decide on the MIT declaration in the Rust manifests. Inventory the licenses of direct and transitive Python packages. Submit the two inherited RUSTSEC exceptions to the owner.
 - Acceptance: All jobs pass. Pillow is fixed by an upgrade, or by a dated exception **approved separately by the owner**. CI and Compose use the same Vector version.
 - Acceptance, licensing: Ownership and license obligations are verified. The effect of removing the MIT declaration is evaluated, including `[licenses.private] ignore = true` in `deny.toml`, which relies on the existing `publish = false`. `cargo deny` is run before and after any change, and third-party license checks are not weakened. The declaration is removed only with explicit owner approval.
+- Progress: local baseline recorded in the [report](../assessment/ci-baseline-report.md). CI passes on `651b857`, except `pip-audit`. The MIT declaration was removed with owner approval. The owner approved a [temporary exception](../engineering/maintenance-policy.md#security-exceptions) for CVE-2026-137940 on Pillow 13.0.0. It expires on 2027-01-05 UTC or stops applying when the audit lists a fix. Follow the [upgrade procedure](../engineering/maintenance-policy.md#upgrade-of-pillow). Open: Pillow 13.1.0, Dependabot in a separate pull request, other CI triggers.
 
 ## AEGIS-004 — Linux integration suite and profiles
 - Status: TODO; milestone: M1; dependencies: AEGIS-003
@@ -178,7 +179,7 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 ## AEGIS-021 — Publication review
 - Status: TODO; milestone: M5; dependencies: AEGIS-020
 - Scope: Choose the license. Review secrets, history, attribution, dependencies, naming and remaining French text. Complete the license inventory of container and base images, including PostgreSQL and lab packages, and verify the ET Open terms. Review Git history for personal data, including commit author and committer email addresses.
-- Acceptance: The owner approves license and publication. Notices match shipped content, and the [runtime attribution requirements](../../THIRD_PARTY_NOTICES.md#runtime-attribution-requirements) are met. Code and documentation are in English. The owner decides how to handle personal data in Git history before the repository becomes public. Any history rewrite needs separate approval.
+- Acceptance: The owner approves license and publication. Notices match shipped content, and the [runtime attribution requirements](../../THIRD_PARTY_NOTICES.md#runtime-attribution-requirements) are met. Code and documentation are in English. Personal e-mail addresses in commits were removed in AEGIS-003; review any other personal data in history. Any history rewrite needs separate approval.
 
 ## AEGIS-024 — Professional interface redesign
 - Status: TODO; milestone: M6; dependencies: AEGIS-020
