@@ -1,0 +1,6 @@
+[[checks]]
+name = "AEGIS documentation links"
+command = """test -s docs/assessment/ci-baseline-report.md &&
+grep -Fq '(docs/assessment/ci-baseline-report.md)' README.md &&
+grep -Fq '(docs/quality/testing.md#integration-suite)' README.md &&
+grep -Fxq '## Integration suite' docs/quality/testing.md"""
