@@ -1,6 +1,6 @@
 # API contract — design draft
 
-The imported `engine/crates/siem-api/openapi.json` is the baseline contract. Existing tests check it; they have not been run in AEGIS yet. This page lists the AEGIS changes; none is implemented.
+The imported `engine/crates/siem-api/openapi.json` is the baseline contract. Existing tests check it and run in CI. This page lists the AEGIS changes; none is implemented.
 
 ## Existing routes to preserve
 

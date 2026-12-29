@@ -46,8 +46,59 @@ It must cover one identifier only. CI must fail again when it expires.
 
 | Advisory | Component | State |
 |---|---|---|
-| CVE-2026-137940 | Pillow, through PyOD and matplotlib | **No exception granted.** On 2026-12-28 the owner chose to wait for Pillow 13.1.0, planned upstream for 2027-01-02. `pip-audit` fails until then. See the [analysis](../assessment/siem-assessment.md#pillow-advisory) |
+| CVE-2026-137940 | Pillow, through PyOD and matplotlib | **No exception granted.** On 2026-12-28 the owner chose to wait for Pillow 13.1.0, planned upstream for 2027-01-02. `pip-audit` fails until then. See the [analysis](../assessment/siem-assessment.md#pillow-advisory) and the [upgrade procedure](#upgrade-of-pillow) |
 | RUSTSEC-2026-0543 | `chrono`, direct and transitive | Approved 2026-12-28, expires 2027-03-01. Unmaintained, no reported vulnerability and no fixed release. Alternative and removal condition: migrate to `jiff` or `time` |
 | RUSTSEC-2026-0620 | `curve25519-dalek` 4.1.3, through `async-nats` and `nkeys` | Approved 2026-12-28, expires 2027-03-01. Affects only the AVX-512 backend, which needs a nightly compiler for this version; AEGIS builds on stable. Fixed in 5.1.0. Remove when an `async-nats` release uses it |
 
 Active exceptions are listed in `.github/security-exceptions.tsv`. `scripts/ci/check_exceptions.sh` fails from the expiry date, for a duration over 90 days, and when the list differs from `engine/deny.toml`. While CI runs only on pull requests, an expiry is noticed at the next pull request.
+
+## Upgrade of Pillow
+
+Written on 2026-12-29 and **not rehearsed**: no fixed release exists yet. Checked that day: the [advisory](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9) names 13.1.0 as the patched version, the fix (pull request 10641) is merged upstream, and OSV lists 13.0.0 as the last affected version.
+
+**1. Before starting.** PyPI lists 13.1.0, not yanked. The advisory still names it as patched. If the fix ships under another number, use that number below.
+
+**2. Lock.** On `chore/aegis-003-ci-baseline`, with Docker running, in Bash from the repository root:
+
+```bash
+bash scripts/ci/lock_python.sh --upgrade-package pillow==13.1.0
+git diff --stat -- ai/
+git diff -U0 -- ai/ | grep -E '^[-+][a-z0-9_.-]+=='
+```
+
+Expected: only `ai/requirements.txt` changes, with one version removed (`pillow==13.0.0`) and one added (`pillow==13.1.0`). Stop if another package moves.
+
+**3. Revalidate locally.** These are the commands of the CI jobs:
+
+```bash
+export MSYS_NO_PATHCONV=1
+src=$(pwd -W 2> /dev/null || pwd)
+python_image=$(sed -nE 's/^FROM (python:[^ ]+@sha256:[0-9a-f]{64}) AS base\r?$/\1/p' ai/Dockerfile)
+trivy_image=$(sed -nE 's/^ +TRIVY_IMAGE: ([^ \r]+)\r?$/\1/p' .github/workflows/ci.yml)
+out=$(mktemp -d)
+
+docker build --progress plain --no-cache-filter test --target test ai/
+for arch in x86_64 aarch64; do
+  docker run --rm -v "$src/ai:/ai:ro" -v "$src/scripts/ci:/tools:ro" -w /ai "$python_image" \
+    sh /tools/check_python_lock.sh "$arch" requirements.txt
+done
+docker run --rm -v "$src/ai:/ai:ro" "$python_image" sh -c '
+  pip install -q --root-user-action=ignore --require-hashes --only-binary=:all: -r /ai/requirements-audit.txt &&
+  exec pip-audit --progress-spinner off --require-hashes --disable-pip -r /ai/requirements.txt -r /ai/requirements-dev.txt'
+TRIVY_CACHE="$out/trivy" bash scripts/ci/build_image.sh siem-ai ai "$out/sbom" "$trivy_image"
+```
+
+| Check | Expected |
+|---|---|
+| `pytest` | 46 passed, as before |
+| Wheels | 28 of 28 on both architectures |
+| `pip-audit` | No known vulnerability, exit code 0 |
+| `siem-ai` image | Builds; no HIGH or CRITICAL vulnerability with a fix |
+
+**4. Record.** Update the Pillow row above, the [analysis](../assessment/siem-assessment.md#pillow-advisory), the [CI report](../assessment/ci-baseline-report.md), the Pillow entry in the [owner decisions](../planning/owner-decisions.md) and the backlog. Check that the Pillow license is still MIT-CMU in `THIRD_PARTY_NOTICES.md`.
+
+**5. Validate in CI.** Commit and push, each with owner approval. **All** required jobs must pass on the final commit, including those unrelated to Python: advisories may have appeared since the last run.
+
+**6. Merge.** Take the pull request out of draft and merge it with a merge commit, only after the owner approves.
+
+**If it fails:** do not add `--ignore-vuln`, an exception, or a downgrade; older versions are affected too. Report the output to the owner. To roll back, revert the lock commit: this restores 13.0.0 and the `pip-audit` failure.
