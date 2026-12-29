@@ -53,7 +53,7 @@ Exception approved by the owner on 2026-12-28. It covers these items only:
 - **Checked on 2026-12-28:** the archive matches the Git object of that commit. All 23 original fields match, one message being truncated by the SIEM author. The files contain no secret, e-mail address or account SID. Host and account names belong to the public lab recording.
 - **Classification:** public laboratory test data.
 - **Permitted use:** testing and validation only. Never execute the embedded command lines. Never send these events to an external LLM provider.
-- **Downloads are not covered:** `scripts/fetch_datasets.ps1` downloads two full OTRF datasets, and `scripts/check_phase3.ps1` calls it when they are missing. Do not run either script in AEGIS until AEGIS-004 replaces them.
+- **Downloads are not covered:** AEGIS-004 removed the scripts that downloaded two full OTRF datasets. Do not download them for AEGIS.
 
 All other samples are described as synthetic by the SIEM. A pattern search for public IP addresses, e-mail addresses, user paths and the owner's name found only example domains, documentation or test constants, and fictitious users.
 
@@ -69,7 +69,8 @@ Comments in the imported code keep their original wording. `ADR-0001` to `ADR-00
 
 ## Before running the stack
 
-- A plain `docker compose up` also starts the lab victim, its response agent and the attacker container, because they have no profile yet. AEGIS-004 changes this. The lab network is internal and SOAR stays in `dry-run`.
+- Since AEGIS-004, AEGIS shares no project, container, network, volume, image name or default host port with the original SIEM, so both can exist on one computer. `scripts/ci/check_compose.py` verifies it in CI. Do not set `COMPOSE_PROJECT_NAME` to `siem-lab`.
+- A plain `docker compose up` starts the core only. AI, observability and the lab need `--profile`; see [the profiles](docs/architecture/system.md#deployment-profiles). The lab network is internal and SOAR stays in `dry-run`.
 - Copying `.env.example` without editing it leaves `CHANGE_ME` passwords that Compose accepts. `scripts/init_env.ps1` generates random values.
 
 ## Later changes
@@ -82,9 +83,20 @@ Imported files changed in AEGIS since the import commit. Integrity checks agains
 |---|---|---|
 | AEGIS-003 | `ai/requirements.txt`, `ai/requirements-dev.txt` | Now generated locks with hashes; direct versions moved to `.in` files, unchanged |
 | AEGIS-003 | `ai/Dockerfile` | Installs from the locks, wheels only |
-| AEGIS-003 | `scripts/test_vector.ps1` | Reads the Vector image from `docker-compose.yml` |
+| AEGIS-003 | `scripts/test_vector.ps1` | Reads the Vector image from the Compose file |
 | AEGIS-003 | `engine/Cargo.toml` and the 13 `engine/crates/*/Cargo.toml` | MIT declaration removed |
 | AEGIS-003 | `engine/deny.toml` | `private = { ignore = true }` added; comment updated |
+| AEGIS-004 | `docker-compose.yml`, `.env.example` | Project `aegis`; no fixed container or network name; images `aegis/*`; configurable host ports, default usual port + 10000 |
+| AEGIS-004 | `engine/Dockerfile`, `lab/victim-linux/Dockerfile` | BuildKit caches named `aegis-*`, no longer shared with SIEM builds |
+| AEGIS-004 | `engine/crates/siemctl/src/main.rs`, `engine/crates/siem-api/static/index.html`, `config/`, `dashboards/`, `scripts/add_os_user.ps1`, `scripts/pull_model.ps1` | Default ports, links, comments and volume name follow the new names |
+| AEGIS-004 | `docker-compose.yml`, `docker-compose.ai-remote.yml` | Moved to `deploy/`; relative paths start with `../`. `COMPOSE_FILE` in `.env.example`, `.github/workflows/ci.yml`, `scripts/pull_model.ps1`, `scripts/test_vector.ps1` and comments follow |
+| AEGIS-004 | `deploy/docker-compose.yml`, `.env.example` | Profiles `lab` and `observability` added; `SMTP_URL` and `AI_URL` empty by default |
+| AEGIS-004 | `deploy/docker-compose.yml` | `siem-api`, `siem-notify`, `siem-soar`, `siem-ai` and `pg-backup` run under an init process, and `pg-backup` stops on SIGTERM. Before, all five were killed after the stop delay |
+| AEGIS-004 | `scripts/check_{phase0,phase1,phase2,phase4,phase5,phase6,phase7,ingestion,engine,phase3,api,incidents,assets,search,backup,observability,ai,assistant}.ps1` | Deleted, replaced by the integration suite ([mapping](docs/assessment/legacy-checks-mapping.md)) |
+| AEGIS-004 | `scripts/lib/SiemUsers.ps1` | Deleted: only the former checks used it |
+| AEGIS-004 | `benchmarks/results/2026-12-20-f1f3e8f/REPORT.md` | Link to the protocol follows its move to `docs/legacy/` |
+| AEGIS-004 | `scripts/fetch_datasets.ps1` | Deleted with its download of OTRF datasets; `tests/samples/windows/lsass_dump.json` is synthetic |
+| AEGIS-004 | `scripts/run_bench.ps1`, `scripts/simulate_attacks.sh` | Refuse to run: they target the containers and ports of the original SIEM stack |
 
 ## History rewrite
 

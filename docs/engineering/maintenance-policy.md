@@ -12,7 +12,7 @@ From SIEM commit `e0d9088`. Support status checked on 2026-12-28.
 | PostgreSQL | 17 | Supported until November 2029; use the latest 17.x patch |
 | ECS | 8.17 | Changes follow [ADR-006](../adr/006.md) |
 | Sigma engine | `rsigma` 0.31.0, pinned exactly | Upgrade manually with all detection cases |
-| Vector | 0.64.0 | Version set in `docker-compose.yml` only; CI and `scripts/test_vector.ps1` read it there |
+| Vector | 0.64.0 | Version set in `deploy/docker-compose.yml` only; CI and `scripts/test_vector.ps1` read it there |
 | Host system | Ubuntu Server 24.04 LTS | Security updates enabled |
 
 ## Rules

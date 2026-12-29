@@ -28,6 +28,7 @@
 # par l'image siem-lab/init).
 # =============================================================================
 set -euo pipefail
+echo 'Disabled in AEGIS: this script targets the containers of the original SIEM stack. It has no replacement yet.' >&2; exit 1
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1   # Git Bash : ne pas convertir les chemins passés à docker
 

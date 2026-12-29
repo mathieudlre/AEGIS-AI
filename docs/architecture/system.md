@@ -84,6 +84,21 @@ Everything else, including SSH, uses the VPN. An OCI console recovery path must 
 
 The Production profile is future work.
 
+Compose profiles in `deploy/docker-compose.yml`. The exact service list of each one is checked by `scripts/ci/check_compose.py`:
+
+| Profile | Adds | Setting to change in `.env` |
+|---|---|---|
+| None (core) | Collection, detection, API, PostgreSQL, OpenSearch, SOAR (`dry-run`), notifications, Prometheus | None |
+| `observability` | OpenSearch Dashboards and its import, Grafana | None |
+| `ai` | `siem-ai`, Ollama | `AI_URL` |
+| `lab` | Victims with `lab-agent`, firewall, Suricata, attacker, Mailpit | `SMTP_URL`, to receive e-mails in Mailpit |
+
+Known effects of an absent profile:
+- Without `observability`, links to Dashboards and Grafana do not open.
+- Without `lab`, the "silent network sensor" alert stays quiet, because Vector exposes no counter before the first Suricata event. If the lab stops while Vector keeps running, the alert fires after about 30 minutes until Vector restarts.
+- The lab network is internal. Only `vector` and `siem-soar` join both it and the core network. From the lab, `vector` also exposes its API (8686) and metrics (9598), and `siem-soar` its metrics (9103), without authentication.
+- `SOAR_AGENTS` stays set in core. Playbooks need the agent name to load; `dry-run` never calls it.
+
 ## Repository layout after import
 ```text
 engine/        Rust workspace
@@ -100,7 +115,7 @@ benchmarks/    Methods and dated results
 contracts/     API and event contracts
 docs/          Design, decisions and operations
 ```
-AEGIS-002 imported the SIEM with its original paths, except its documentation, now in `docs/legacy/siem/`. Compose files move to `deploy/` in AEGIS-004. The starter folders `infrastructure/` and `labs/` merge into `deploy/` and `lab/` at that time.
+AEGIS-002 imported the SIEM with its original paths, except its documentation, now in `docs/legacy/siem/`. AEGIS-004 moved the Compose files to `deploy/` and merged the starter folders `infrastructure/` and `labs/` into `deploy/` and `lab/`.
 
 ## Failure behavior
 

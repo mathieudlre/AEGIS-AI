@@ -11,8 +11,8 @@ ARG BIN=siem-engine
 WORKDIR /src
 COPY . .
 # Caches BuildKit : registre cargo et dossier target réutilisés d'un build à l'autre
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    --mount=type=cache,target=/src/target,sharing=locked \
+RUN --mount=type=cache,id=aegis-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=aegis-cargo-target,target=/src/target,sharing=locked \
     cargo build --release --locked -p ${BIN} \
  && cp target/release/${BIN} /usr/local/bin/${BIN}
 

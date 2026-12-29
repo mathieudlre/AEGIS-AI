@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test of the control scripts on synthetic data only. No imported code, no
 # network, no image download. Usage: selftest.sh WORK_ROOT
-# Images can be overridden with VECTOR_IMAGE and GITLEAKS_IMAGE.
+# Images can be overridden with VECTOR_IMAGE and GITLEAKS_IMAGE, Python with PYTHON.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2> /dev/null || pwd; })
 # shellcheck source=scripts/ci/lib.sh
 . "$here/lib.sh"
@@ -237,8 +237,124 @@ t_ownership() {
   docker container rm "$other" > /dev/null
 }
 
+t_compose() {
+  local d="$ROOT/compose" c=("${PYTHON:-python3}" -I "$here/check_compose.py") n=0 name change; mkdir -p "$d"
+  cat > "$d/good.json" <<J
+{"name": "aegis",
+ "services": {
+  "a": {"image": "aegis/a:dev", "build": {}, "ports": [{"host_ip": "127.0.0.1", "published": "19200", "target": 9200}]},
+  "b": {"image": "nats:2", "network_mode": "service:a", "ports": [{"host_ip": "127.0.0.1", "published": "14222", "target": 4222}]}},
+ "networks": {"lab": {"name": "aegis_lab"}}, "volumes": {"data": {"name": "aegis_data"}}}
+J
+  check() { "${c[@]}" < "$1"; }
+  # change PYTHON_STATEMENT: write a copy of the good configuration with one defect
+  change() { "${PYTHON:-python3}" -I -c "import json, sys; c = json.load(sys.stdin); s = c['services']; $1; print(json.dumps(c))" < "$d/good.json" > "$d/bad.json"; }
+  expect compose "isolated configuration passes" 0 check "$d/good.json"
+  because compose "^services=2 violations=0"
+  # One defect per line: name | expected reason | defect
+  while IFS='|' read -r name reason change; do
+    change "$change"; n=$((n + 1))
+    expect compose "$name is refused" 1 check "$d/bad.json"
+    because compose "$reason"
+  done <<'D'
+shared project name|project name: 'siem-lab'|c['name'] = 'siem-lab'
+fixed container name|fixed container name|s['a']['container_name'] = 'siem-opensearch'
+fixed network name|networks lab: name 'siem-lab'|c['networks']['lab']['name'] = 'siem-lab'
+volume of the other stack|volumes data: name 'siem-lab_data'|c['volumes']['data']['name'] = 'siem-lab_data'
+external volume|volumes data: name|c['volumes']['data']['external'] = True
+image tag of the other stack|image 'siem-lab/a:dev'|s['a']['image'] = 'siem-lab/a:dev'
+built image without the prefix|image 'other/a:dev'|s['a']['image'] = 'other/a:dev'
+network of a foreign container|joins a container outside|s['b']['network_mode'] = 'container:siem-nats'
+port of the other stack|port 9200 belongs to the other stack|s['a']['ports'][0]['published'] = '9200'
+port on all interfaces|not limited to 127.0.0.1|del s['a']['ports'][0]['host_ip']
+port used twice|port 19200 is already used by a|s['b']['ports'][0]['published'] = '19200'
+host network|network_mode is the one of the host|s['b']['network_mode'] = 'host'
+host processes|pid is the one of the host|s['a']['pid'] = 'host'
+volumes of a foreign container|volumes of a container outside|s['a']['volumes_from'] = ['container:siem-opensearch']
+privileged service|a: too many rights on the host|s['a']['privileged'] = True
+all capabilities|a: too many rights on the host|s['a']['cap_add'] = ['ALL']
+host device|a: too many rights on the host|s['a']['devices'] = [{'source': '/dev/sda'}]
+Docker socket|a: can control Docker|s['a']['volumes'] = [{'source': '/var/run/docker.sock'}]
+folder of the Docker socket|a: can control Docker|s['a']['volumes'] = [{'source': '/run/'}]
+root of the host|a: can control Docker|s['a']['volumes'] = [{'source': '/'}]
+random host port|not a single fixed port|del s['a']['ports'][0]['published']
+D
+  expect compose "all 21 defects were tried" 0 [ "$n" -eq 21 ]
+  echo '{"name": "aegis", "services": {}}' > "$d/bad.json"; expect compose "no service is not a pass" 2 check "$d/bad.json"
+  # Expected core, written here on purpose instead of being read from the script
+  local core="certs-init nats opensearch pg-backup postgres prometheus siem-api siem-api-migrate siem-engine siem-init siem-notify siem-soar storage-init vector"
+  profile() { # profile PROFILE SERVICE...: check a configuration that has these services
+    local p=$1; shift
+    "${PYTHON:-python3}" -I -c 'import json, sys; print(json.dumps({"name": "aegis", "services": {s: {} for s in sys.argv[1:]}}))' "$@" | "${c[@]}" "$p"
+  }
+  expect compose "core alone passes" 0 profile core $core
+  expect compose "core plus ai passes" 0 profile ai $core siem-ai ollama
+  for name in attacker suricata victim-linux mailpit grafana ollama unknown; do
+    expect compose "$name in the default start is refused" 1 profile core $core $name
+    because compose "$name: must not start with profile core"
+  done
+  expect compose "attacker in the ai profile is refused" 1 profile ai $core siem-ai ollama attacker
+  because compose "attacker: must not start with profile ai"
+  expect compose "core without its engine is refused" 1 profile core ${core/siem-engine/}
+  because compose "siem-engine: missing from profile core"
+  cat > "$d/lab.json" <<'J'
+{"name": "aegis", "networks": {"lab": {"name": "aegis_lab", "internal": true}, "siem": {"name": "aegis_siem"}},
+ "services": {"vector": {"networks": {"lab": null, "siem": null}}, "nats": {"networks": {"siem": null}},
+  "victim-linux": {"networks": {"lab": null}}, "suricata": {"network_mode": "service:victim-linux"},
+  "victim-web": {"network_mode": "service:victim-linux"}, "lab-firewall": {"network_mode": "service:victim-linux", "cap_add": ["NET_ADMIN"]}, "attacker": {"networks": {"lab": null}}}}
+J
+  lab() { "${PYTHON:-python3}" -I -c "import json, sys; c = json.load(sys.stdin); s = c['services']; $1; print(json.dumps(c))" < "$d/lab.json" | "${c[@]}" lab-network; }
+  expect compose "isolated lab passes" 0 lab pass
+  n=0
+  while IFS='|' read -r name reason change; do
+    n=$((n + 1)); expect compose "$name is refused" 1 lab "$change"
+    because compose "$reason"
+  done <<'D'
+lab network with a gateway|networks lab: not internal|c['networks']['lab']['internal'] = False
+attacker on the core network|attacker: must only use the lab network|s['attacker']['networks']['siem'] = None
+sensor on the host network|suricata: must only use the lab network|s['suricata']['network_mode'] = 'host'
+NATS on the lab network|nats: must not join the lab network|s['nats']['networks']['lab'] = None
+lab port on the host|victim-linux: publishes a port|s['victim-linux']['ports'] = [{'host_ip': '127.0.0.1', 'published': '12222'}]
+lab without its attacker|attacker: missing, so not checked|del s['attacker']
+D
+  expect compose "all 6 lab defects were tried" 0 [ "$n" -eq 6 ]
+  expect compose "unknown profile is not a pass" 2 profile labo $core
+  : > "$d/bad.json"; expect compose "empty input is not a pass" 2 check "$d/bad.json"
+}
+
+# Rules of the integration suite, without starting any service
+t_suite() {
+  local d="$ROOT/suite" name t="$here/../../tests/integration"; mkdir -p "$d"
+  # In a subshell: a project accepted here must not change the label of this run
+  project() { (compose_run "$1" && echo "label $LABEL"); }
+  expect suite "disposable project is accepted" 0 project aegis-it-261228-0a1b2c
+  because suite "^label com.docker.compose.project=aegis-it-261228-0a1b2c$"
+  for name in siem-lab aegis aegis-it- aegis-it-1 "" "aegis-it-1-2 siem-lab"; do
+    expect suite "project '$name' is refused" 1 project "$name"
+    because suite "is not a disposable test project"
+  done
+  printf 'import unittest\nclass T(unittest.TestCase):\n' > "$d/head"
+  : > "$d/t_none.py"
+  { cat "$d/head"; echo '    def test_a(self): pass'; } > "$d/t_pass.py"
+  { cat "$d/head"; echo '    def test_a(self): self.assertEqual(5, 4)'; } > "$d/t_fail.py"
+  { cat "$d/head"; echo '    def test_a(self): self.skipTest("later")'; } > "$d/t_skip.py"
+  { echo 'from siem import wait_until'; cat "$d/head"; echo '    def test_a(self): wait_until("five events", lambda: 4 == 5, timeout=1)'; } > "$d/t_lost.py"
+  suite() { PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$d" "${PYTHON:-python3}" "$t/run.py" "$@"; }
+  expect suite "passing test passes" 0 suite t_pass
+  because suite "ran=1 not-passed=0"
+  expect suite "zero test is a failure" 1 suite t_none
+  because suite "ran=0"
+  expect suite "failing test is a failure" 1 suite t_pass t_fail
+  because suite "ran=2 not-passed=1"
+  expect suite "skipped test is a failure" 1 suite t_pass t_skip
+  because suite "ran=2 not-passed=1"
+  expect suite "lost event is a failure" 1 suite t_lost
+  because suite "timeout after 1s: five events"
+  expect suite "missing module is a failure" 1 suite t_pass t_absent
+}
+
 siem_snapshot > "$ROOT/siem-before.txt"
-groups="vector cargo interrupt step exceptions gitleaks postgres ownership"
+groups="vector cargo interrupt step exceptions gitleaks postgres ownership compose suite"
 for g in $groups; do (set +e; "t_$g") > "$ROOT/results/$g.trace" 2>&1 & done
 wait
 siem_snapshot > "$ROOT/siem-after.txt"

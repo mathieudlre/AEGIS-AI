@@ -1,6 +1,6 @@
 ﻿# Résultats de mesure — 2026-12-20, commit f1f3e8f
 
-Protocole : [docs/BENCHMARKS.md](../../../docs/BENCHMARKS.md). Données synthétiques uniquement. Graine : 42.
+Protocole : [docs/BENCHMARKS.md](../../../docs/legacy/siem/docs/BENCHMARKS.md). Données synthétiques uniquement. Graine : 42.
 
 ## Environnement
 

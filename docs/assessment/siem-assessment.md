@@ -61,9 +61,10 @@ The benchmarks describe one machine and synthetic data. They are not predictions
 | Too many OpenSearch shards | Medium | One index per module per day. Estimate: up to about 240 shards per tenant (14 days x about 10 modules, 90 alert indices, 7 health indices) | AEGIS-007 |
 | Synchronous AI requests | Medium | The HTTP request is held for minutes; no durable queue or retry | AEGIS-012 |
 | Python dependencies not locked | Medium | 7 direct packages pinned; transitive packages float and have no hashes | AEGIS-003 |
-| Windows-only integration checks | Medium | PowerShell scripts, outside CI (DEBT-04) | AEGIS-004 |
+| Windows-only integration checks | Medium | PowerShell scripts, outside CI (DEBT-04). Replaced by a Linux suite, see the [report](integration-suite-report.md) | AEGIS-004 |
 | French code and documentation | Medium | About 1,600 comment lines, 3,450 documentation lines, API messages, prompts | Per component, then AEGIS-021 |
 | CI and runtime drift | Low | Vector 0.63 tested in CI, 0.64 deployed | AEGIS-003 |
+| No graceful stop in `siem-api`, `siem-notify` and `siem-soar` | Medium | `siem-api` has no signal handler. The other two listen for SIGINT only, and lose it while they read a batch, because the listener is created again at each loop. A stop can cut a request, a pending notification or, outside `dry-run`, a response action. `siem-engine` is correct. Found by the first integration run | To be assigned, before any real response action |
 | Incident grouping not retried | Low | If `auto_group` fails, the alert is never grouped | AEGIS-009 |
 
 The SIEM's own `docs/TECHNICAL_DEBT.md` remains the detailed register. DEBT-06 (`chrono`) and DEBT-07 (`curve25519-dalek`) are dated advisory exceptions to re-examine by 2027-03-01.

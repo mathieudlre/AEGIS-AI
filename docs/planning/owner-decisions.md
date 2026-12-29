@@ -35,7 +35,7 @@ Recorded on 2026-12-28 from the owner's answers during the Phase 0 review. The o
 - Pillow (AEGIS-003, 2026-12-29). The owner superseded the decision to wait and authorized a temporary exception for CVE-2026-137940 only. The CI limit is Pillow 13.0.0 through 2027-01-04 UTC, ending earlier if the audit lists a fix. No merge or branch protection change is authorized by this decision.
 - ARM64 benchmarks must run on native hardware. Free native CI runners come first, when technically sufficient. A temporary OCI VM needs its own approval.
 - Backup decryption keys are kept in a password manager, with an independent offline recovery copy.
-- Two OTRF laboratory events and one derived test case are the only real telemetry allowed. They are for testing only and are never sent to an external LLM. The scripts that download full OTRF datasets must not be run until AEGIS-004 replaces them ([details](../../PROVENANCE.md#public-laboratory-test-data)).
+- Two OTRF laboratory events and one derived test case are the only real telemetry allowed. They are for testing only and are never sent to an external LLM. AEGIS-004 removed the scripts that downloaded full OTRF datasets ([details](../../PROVENANCE.md#public-laboratory-test-data)).
 - The MIT declaration was removed from the Rust manifests (approved 2026-12-28). No license replaces it before AEGIS-021.
 - Exceptions RUSTSEC-2026-0543 and RUSTSEC-2026-0620 are confirmed until 2027-03-01 (2026-12-28).
 - GitHub Actions runs only on pull requests to `main` at first, after a budget check. Dependabot is activated in a separate pull request.

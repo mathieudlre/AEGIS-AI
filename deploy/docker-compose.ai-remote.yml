@@ -2,7 +2,10 @@
 # DÉSACTIVÉ par défaut : sans ce fichier, siem-ai n'a aucune sortie Internet et
 # appelle le modèle local (Ollama). L'activer est un choix explicite :
 #
-#   docker compose -f docker-compose.yml -f docker-compose.ai-remote.yml --profile ai up -d siem-ai
+#   docker compose --env-file .env -f deploy/docker-compose.yml \
+#     -f deploy/docker-compose.ai-remote.yml --profile ai up -d siem-ai
+#
+# siem-api calls siem-ai only when AI_URL is set in .env (see .env.example).
 #
 # - API « chat completions » compatible OpenAI (AI_REMOTE_URL, AI_REMOTE_MODEL) ;
 # - clé lue dans un secret (AI_REMOTE_KEY dans .env, jamais dans le dépôt) ;

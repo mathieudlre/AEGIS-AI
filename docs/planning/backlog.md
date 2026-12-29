@@ -73,15 +73,17 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Progress: local baseline recorded in the [report](../assessment/ci-baseline-report.md). CI passes on `651b857`, except `pip-audit`. The MIT declaration was removed with owner approval. The owner approved a [temporary exception](../engineering/maintenance-policy.md#security-exceptions) for CVE-2026-137940 on Pillow 13.0.0. It expires on 2027-01-05 UTC or stops applying when the audit lists a fix. Follow the [upgrade procedure](../engineering/maintenance-policy.md#upgrade-of-pillow). Open: Pillow 13.1.0, Dependabot in a separate pull request, other CI triggers.
 
 ## AEGIS-004 — Linux integration suite and profiles
-- Status: TODO; milestone: M1; dependencies: AEGIS-003
+- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-003 (the owner approved starting before its merge, on 2026-12-28)
 - Scope: Replace the `check_*.ps1` scripts with a Linux suite. Define Compose profiles for core, AI, observability and lab. Move the Compose files and merge the starter folders as described in the [architecture](../architecture/system.md). Replace the OTRF downloads used by the old checks.
 - Acceptance: A synthetic brute-force scenario runs end to end in CI. Each old check is mapped to a new test or a written reason. The lab profile is isolated and no longer starts by default.
+- Progress: isolation from the original SIEM stack is implemented and checked on the rendered configuration. The Compose files are in `deploy/` and the starter folders are merged. Compose profiles exist and the lab no longer starts by default, checked on the rendered configuration. `scripts/ci/integration.sh` starts the core in a disposable project and tests it, including the initialization scripts and their second run (DEBT-03) and scenarios S-03 and S-04 with exact counts. GitHub Actions started the integration job on both review branches. See the report for the exact revisions and results. The former Windows checks are replaced as listed in the [mapping](../assessment/legacy-checks-mapping.md); the former scripts are deleted. The isolation of the lab is tested from its own network. No script downloads OTRF data. Results, open points and rollback: [report](../assessment/integration-suite-report.md).
 
 ## AEGIS-005 — Stable event and alert identity
 - Status: TODO; milestone: M1; dependencies: AEGIS-004
 - Scope: Implement ADR-012, using a fixed default tenant until AEGIS-006.
 - Acceptance: After NATS is recreated, no alert is dropped and a replay creates no duplicate. Identical events, missing timestamps and lost correlation state are tested. Collisions are counted.
 - Security findings: S1
+- Evidence from AEGIS-004: the engine derives the alert ID from the rule and the NATS stream sequence (`siem.source_event_id` stores that sequence). `tests/integration/test_bruteforce.py` checks that OpenSearch, the API and the incident use the same alert IDs; it does not recreate NATS.
 
 ## AEGIS-006 — Tenant model and identities
 - Status: TODO; milestone: M2; dependencies: AEGIS-005

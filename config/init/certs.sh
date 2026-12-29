@@ -94,7 +94,7 @@ chmod 700 "$D/private" "$D/admin" "$D/opensearch"
 chmod 600 "$D/private/ca.key" "$D/admin/"* "$D/opensearch/node.key"
 chmod 644 "$D/opensearch/node.crt" "$D/opensearch/ca.crt"
 chown -R 1000:1000 "$D/opensearch"
-# Services Rust de l'image siem-lab/engine : utilisateur « siem » (uid 10001).
+# Services Rust de l'image aegis/engine : utilisateur « siem » (uid 10001).
 # NATS, Vector et lab-agent tournent en root dans leur conteneur.
 for s in $SERVICES; do
   chmod 700 "$D/$s"
