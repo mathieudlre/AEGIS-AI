@@ -56,7 +56,7 @@ Decided on 2026-12-29.
 - GitHub Actions runs only on pull requests to `main` at first, after a budget check. Dependabot is activated in a separate pull request.
 - History was rewritten once to remove a personal e-mail address (2026-12-28, see [PROVENANCE.md](../../PROVENANCE.md#history-rewrite)). This is not a general permission: any other rewrite needs its own approval.
 - SOAR stays in simulation mode during the MVP.
-- The Claude Code delegation setup is preserved: Haiku for exploration, Opus for architectural reasoning.
+- Claude Code setup (2026-12-30): Sonnet 5.5 for the main session, Haiku for read-only lookups, Opus 5.5 for `architect`, `security-auditor` and the advisor. When the advisor is unavailable, these two agents replace it at the same checkpoints. JEV is not used.
 - Import, commit, push, deployment and spending each need explicit approval.
 
 ## Open questions

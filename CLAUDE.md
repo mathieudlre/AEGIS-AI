@@ -25,5 +25,6 @@ AEGIS is a modular defensive security platform. Build Sentinel first. Phase 0 is
 4. Implement the smallest complete slice, add tests and run checks actually available.
 5. Review auth, tenant boundaries, data integrity, input validation, secrets and failure behavior.
 6. Update contracts, documentation, ADRs and backlog status. Report actual tests, failures, open risks and reviewer instructions.
+7. Main session only: get one independent Opus consultation before locking a plan, after the same error twice, and before calling a task done. Use the advisor while it is available, otherwise the read-only review agent named in `.claude/rules/aegis-delegation.md`. Never use both for one checkpoint, and never claim a consultation that did not happen.
 
 Never silently change unrelated files, overwrite user work, add real credentials, execute destructive commands, publish, push, deploy or apply Terraform without explicit owner approval. Do not claim tests were run if they were not. No bypass of tool permission prompts. Never disclose or ingest real secrets or sensitive client logs into development/LLM contexts.

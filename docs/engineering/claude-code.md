@@ -7,12 +7,15 @@ Start from the repository root, so that project instructions, agents and skills 
 | Agent | Scope |
 |---|---|
 | Explore | Read-only searches, on Haiku. See [model selection](model-routing.md) |
-| Architect | Requirements, ADRs and plans; read-only |
+| search | Repository map: paths and responsibilities; read-only, on Haiku 5.5 |
+| grep | Symbols and call sites; read-only, on Haiku 5.5 |
+| docs | Local API reference; read-only, on Haiku 5.5 |
+| Architect | Requirements, ADRs, plans and checkpoint reviews; read-only, on Opus 5.5 |
 | Backend engineer | Rust services, SQL, Vector, NATS, OpenSearch and Compose |
 | Frontend engineer | Existing static interface served by `siem-api` |
 | AI engineer | Python `siem-ai` service |
 | QA engineer | Tests and measurements |
-| Security auditor | Independent review; read-only |
+| Security auditor | Independent review and completion checkpoints; read-only, on Opus 5.5 |
 
 Use one lead session. Avoid parallel edits to the same files.
 
