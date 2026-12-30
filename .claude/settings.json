@@ -15,7 +15,9 @@
       "Read(**/secrets/**)",
       "Read(*.tfstate)",
       "Read(*.tfstate.*)",
-      "Read(*.tfvars)"
+      "Read(*.tfvars)",
+      "Read(**/collectors/vector/tests/windows_test.yaml)",
+      "Read(**/tests/detection/win_lsass_dump_comsvcs/match_otrf_rundll32_minidump.json)"
     ],
     "ask": [
       "Bash(git commit *)",
