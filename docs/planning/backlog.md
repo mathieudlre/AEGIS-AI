@@ -1,6 +1,6 @@
 # Issue backlog
 
-The owner approved this backlog on 2026-12-28 (D09). AEGIS-000, AEGIS-001 and AEGIS-002 are done. AEGIS-003 is in progress. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**.
+The owner approved this backlog on 2026-12-28 (D09). AEGIS-000 to AEGIS-002 are done. AEGIS-003 to AEGIS-006 are in progress; each one lists what remains open. All other issues are TODO and need individual approval before work starts. IDs are local planning IDs. This backlog replaces the starter kit's; **issue numbers were reassigned**. AEGIS-026 to AEGIS-028 come from the open findings of AEGIS-004.
 
 Rules for every issue:
 
@@ -16,7 +16,8 @@ Rules for every issue:
 | AEGIS-001 | M1 | Repository hygiene | AEGIS-000 |
 | AEGIS-002 | M1 | Import the SIEM snapshot | AEGIS-001 |
 | AEGIS-003 | M1 | Green CI and dependency baseline | AEGIS-002 |
-| AEGIS-004 | M1 | Linux integration suite and profiles | AEGIS-003 |
+| AEGIS-028 | M1 | Lab-facing endpoints and MISP TLS | — |
+| AEGIS-004 | M1 | Linux integration suite and profiles | AEGIS-003, AEGIS-028 |
 | AEGIS-005 | M1 | Stable event and alert identity | AEGIS-004 |
 | AEGIS-006 | M2 | Tenant model and identities | AEGIS-005 |
 | AEGIS-007 | M2 | Tenant-aware ingestion and storage | AEGIS-006 |
@@ -28,7 +29,9 @@ Rules for every issue:
 | AEGIS-012 | M3 | AI queue, cache and degraded mode | AEGIS-011 |
 | AEGIS-013 | M3 | AI evaluation | AEGIS-012 |
 | AEGIS-014 | M4 | Multi-architecture images | AEGIS-009 |
-| AEGIS-015 | M4 | Cloud Lite profile and native ARM64 benchmark | AEGIS-014 |
+| AEGIS-026 | M4 | Secret initialization and placeholder rejection | AEGIS-004 |
+| AEGIS-027 | M4 | Graceful stop of the Rust services | AEGIS-004 |
+| AEGIS-015 | M4 | Cloud Lite profile and native ARM64 benchmark | AEGIS-014, AEGIS-026 |
 | AEGIS-022 | M4 | Certificate authority per environment | AEGIS-014 |
 | AEGIS-016 | M4 | Encrypted backup and full rebuild | AEGIS-015, AEGIS-022, AEGIS-023 |
 | AEGIS-017 | M4 | Private remote inference | AEGIS-012, AEGIS-022 |
@@ -70,23 +73,30 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Scope: Run the imported CI in AEGIS. Lock Python dependencies with hashes, align the Vector version, resolve the Pillow advisory, apply the maintenance policy. Start from the archived workflow in `docs/legacy/siem/repository-config/`, without its `kubernetes` job. Decide on the MIT declaration in the Rust manifests. Inventory the licenses of direct and transitive Python packages. Submit the two inherited RUSTSEC exceptions to the owner.
 - Acceptance: All jobs pass. Pillow is fixed by an upgrade, or by a dated exception **approved separately by the owner**. CI and Compose use the same Vector version.
 - Acceptance, licensing: Ownership and license obligations are verified. The effect of removing the MIT declaration is evaluated, including `[licenses.private] ignore = true` in `deny.toml`, which relies on the existing `publish = false`. `cargo deny` is run before and after any change, and third-party license checks are not weakened. The declaration is removed only with explicit owner approval.
-- Progress: local baseline recorded in the [report](../assessment/ci-baseline-report.md). CI passes on `651b857`, except `pip-audit`. The MIT declaration was removed with owner approval. The owner approved a [temporary exception](../engineering/maintenance-policy.md#security-exceptions) for CVE-2026-137940 on Pillow 13.0.0. It expires on 2027-01-05 UTC or stops applying when the audit lists a fix. Follow the [upgrade procedure](../engineering/maintenance-policy.md#upgrade-of-pillow). Open: Pillow 13.1.0, Dependabot in a separate pull request, other CI triggers.
+- Progress: local baseline recorded in the [report](../assessment/ci-baseline-report.md). All 12 CI jobs pass on `fa8135b` ([run](https://github.com/mathieudlre/AEGIS-AI/actions/runs/52650927586)), with the temporary exception below. The MIT declaration was removed with owner approval. The owner approved a [temporary exception](../engineering/maintenance-policy.md#security-exceptions) for CVE-2026-137940 on Pillow 13.0.0. It expires on 2027-01-05 UTC or stops applying when the audit lists a fix. Follow the [upgrade procedure](../engineering/maintenance-policy.md#upgrade-of-pillow). Open: Pillow 13.1.0; Dependabot in a separate pull request, whose draft predates the move of the Compose files to `deploy/`; other CI triggers.
+
+## AEGIS-028 — Lab-facing endpoints and MISP TLS
+- Status: TODO; milestone: M1; dependencies: none, the integration suite is merged; the lab part closes the open point of AEGIS-004
+- Scope: Close the Vector API (8686) and the metrics of Vector (9598) and `siem-soar` (9103) to the lab network. Verify the TLS certificate of MISP by default.
+- Acceptance: `tests/integration/test_lab.py` finds these three ports closed from the lab, while Prometheus still reads the metrics. An untrusted MISP certificate is refused unless the owner explicitly allows it.
 
 ## AEGIS-004 — Linux integration suite and profiles
-- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-003 (the owner approved starting before its merge, on 2026-12-28)
+- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-003 (the owner approved starting before its merge, on 2026-12-28), AEGIS-028 (to close)
 - Scope: Replace the `check_*.ps1` scripts with a Linux suite. Define Compose profiles for core, AI, observability and lab. Move the Compose files and merge the starter folders as described in the [architecture](../architecture/system.md). Replace the OTRF downloads used by the old checks.
 - Acceptance: A synthetic brute-force scenario runs end to end in CI. Each old check is mapped to a new test or a written reason. The lab profile is isolated and no longer starts by default.
-- Progress: isolation from the original SIEM stack is implemented and checked on the rendered configuration. The Compose files are in `deploy/` and the starter folders are merged. Compose profiles exist and the lab no longer starts by default, checked on the rendered configuration. `scripts/ci/integration.sh` starts the core in a disposable project and tests it, including the initialization scripts and their second run (DEBT-03) and scenarios S-03 and S-04 with exact counts. GitHub Actions started the integration job on both review branches. See the report for the exact revisions and results. The former Windows checks are replaced as listed in the [mapping](../assessment/legacy-checks-mapping.md); the former scripts are deleted. The isolation of the lab is tested from its own network. No script downloads OTRF data. Results, open points and rollback: [report](../assessment/integration-suite-report.md).
+- Progress: isolation from the original SIEM stack is implemented and checked on the rendered configuration. The Compose files are in `deploy/` and the starter folders are merged. Compose profiles exist and the lab no longer starts by default, checked on the rendered configuration. `scripts/ci/integration.sh` starts the core in a disposable project and tests it, including the initialization scripts and their second run (DEBT-03) and scenarios S-03 and S-04 with exact counts. The integration job passes all 40 steps on `fa8135b` and is required on `main`. The former Windows checks are replaced as listed in the [mapping](../assessment/legacy-checks-mapping.md); the former scripts are deleted. The isolation of the lab is tested from its own network. No script downloads OTRF data. Results, open points and rollback: [report](../assessment/integration-suite-report.md).
+- Open: the lab network can still reach three ports without a password, so its isolation is incomplete. The owner did not accept this risk (2026-12-30). This issue closes only after the fix in AEGIS-028 is validated.
 
 ## AEGIS-005 — Stable event and alert identity
-- Status: TODO; milestone: M1; dependencies: AEGIS-004
+- Status: IN PROGRESS; milestone: M1; dependencies: AEGIS-004
 - Scope: Implement ADR-012, using a fixed default tenant until AEGIS-006.
 - Acceptance: After NATS is recreated, no alert is dropped and a replay creates no duplicate. Identical events, missing timestamps and lost correlation state are tested. Collisions are counted.
 - Security findings: S1
-- Evidence from AEGIS-004: the engine derives the alert ID from the rule and the NATS stream sequence (`siem.source_event_id` stores that sequence). `tests/integration/test_bruteforce.py` checks that OpenSearch, the API and the incident use the same alert IDs; it does not recreate NATS.
+- Progress: merged in pull request #5, see the [guide](../engineering/identity-005.md). Tests cover a recreated NATS stream, replays, identical events, missing or unreadable timestamps and counted collisions. They pass on `fa8135b`.
+- Open: no test covers lost correlation state, and the expected behavior is not defined as [ADR-012](../adr/012.md) requires. If the checkpoint and its NATS copy are lost but the receipts remain, replayed events are skipped and a pending correlation can be missed. Before the final validation of AEGIS-006 lot B, define this behavior, test it, and show that a replay loses and duplicates no alert.
 
 ## AEGIS-006 — Tenant model and identities
-- Status: IN PROGRESS (lot A in review; lots B and C not started); milestone: M2; dependencies: AEGIS-005
+- Status: IN PROGRESS (lot A merged in pull requests #6 and #7; lots B and C not started); milestone: M2; dependencies: AEGIS-005 (the owner approved starting lot B before it closes, on 2026-12-30, under the conditions in the [owner decisions](owner-decisions.md#m1-closure-and-start-of-aegis-006-lot-b))
 - Scope: Add tenants, users, memberships, connectors and permissions. Move Argon2id accounts to PostgreSQL. Add composite keys and forced row-level security.
 - Acceptance: Cross-tenant reads and writes fail in the database, even when the application filter is omitted. The application role cannot bypass row-level security. Existing password hashes still verify.
 - Lots: A, accounts in PostgreSQL ([guide](../engineering/identity-006.md)); B, `tenant_id` and composite keys; C, backup role and forced row-level security. The cross-tenant acceptance criteria are met only after lot C.
@@ -143,9 +153,19 @@ Findings are described in the [assessment](../assessment/siem-assessment.md#secu
 - Scope: Build AMD64 and ARM64 images, scan both, add the ARM64 target to `cargo-deny`.
 - Acceptance: Both variants start and pass smoke tests. SBOM and digests are recorded for each.
 
+## AEGIS-026 — Secret initialization and placeholder rejection
+- Status: TODO; milestone: M4; dependencies: AEGIS-004; must finish before AEGIS-015
+- Scope: Refuse to start with a `CHANGE_ME` value. Provide a Linux equivalent of `scripts/init_env.ps1`, the only script that generates the secrets today.
+- Acceptance: For every variable set to `CHANGE_ME` in `.env.example`, starting a profile that uses it with this value fails, names the variable and prints no secret. On Linux, the script generates random values, keeps existing ones and can run again.
+
+## AEGIS-027 — Graceful stop of the Rust services
+- Status: TODO; milestone: M4; dependencies: AEGIS-004; must finish before SOAR leaves `dry-run`
+- Scope: Handle SIGTERM in `siem-api`, `siem-notify` and `siem-soar`, and finish or safely give back the current work. See the [assessment](../assessment/siem-assessment.md).
+- Acceptance: A stop during a request, a pending notification and a simulated response action loses nothing and repeats nothing. Each service ends within the stop delay.
+
 ## AEGIS-015 — Cloud Lite profile and native ARM64 benchmark
-- Status: TODO; milestone: M4; dependencies: AEGIS-014
-- Scope: Apply CPU and memory limits. Run ingestion, search, interface queries, backup and audit verification at the same time.
+- Status: TODO; milestone: M4; dependencies: AEGIS-014, AEGIS-026
+- Scope: Replace `scripts/run_bench.ps1`, disabled since AEGIS-004. Apply CPU and memory limits. Run ingestion, search, interface queries, backup and audit verification at the same time.
 - Acceptance: Tests run on **native** ARM64 limited to 2 CPUs and 12 GB. No out-of-memory kill and no lost accepted event at the documented rate. CPU throttling, latency, memory and disk are reported. Limits are adjusted from results.
 
 ## AEGIS-022 — Certificate authority per environment
