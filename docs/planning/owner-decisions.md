@@ -45,6 +45,19 @@ Decided on 2026-12-29.
 | Delivery | Three pull requests, in order: A, B, C |
 | Login names | Unique across the platform; one account with one or more memberships |
 
+## M1 closure and start of AEGIS-006 lot B
+
+Decided on 2026-12-30.
+
+| Topic | Decision |
+|---|---|
+| AEGIS-004 | Stays open until the fix in AEGIS-028 is validated |
+| Lab ports 8686, 9598 and 9103 | The risk is not accepted. Unnecessary port exposure must be removed, while preserving required internal service communication. The intended network boundaries must be verified before AEGIS-004 is closed. |
+| AEGIS-028 | Moved from M4 to M1, because AEGIS-004 depends on it to close |
+| AEGIS-005 | Stays open until lost correlation state and replay are tested, against an expected behavior defined first |
+| AEGIS-006 lot B | May start before AEGIS-005 closes. A code review on 2026-12-30 found no direct dependency from the engine on the tables modified by lot B, supporting this conditional approval. This does not establish full end-to-end independence. The missing AEGIS-005 test remains required before the final validation of lot B. |
+| Required integration job | `Integration (core, S-03, S-04)` stays a required check in the branch protection of `main`. It runs on every pull request to `main`, without a path filter. Renaming it requires an approved change of the protection at the same time |
+
 ## Additional constraints
 
 - Pillow (AEGIS-003, 2026-12-29). The owner superseded the decision to wait and authorized a temporary exception for CVE-2026-137940 only. The CI limit is Pillow 13.0.0 through 2027-01-04 UTC, ending earlier if the audit lists a fix. No merge or branch protection change is authorized by this decision.
